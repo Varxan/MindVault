@@ -1,6 +1,6 @@
 {
   "name": "mindvault",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "MindVault – Personal visual inspiration tool",
   "private": true,
   "main": "electron/main.js",

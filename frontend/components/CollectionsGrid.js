@@ -69,6 +69,14 @@ export default function CollectionsGrid() {
 
   // Drag & Drop handlers
   const handleDragStart = (e, colId) => {
+    // Don't hijack clicks on the action buttons (edit/delete X) or the rename
+    // field: on macOS a few pixels of mouse movement during a click starts a
+    // native drag instead of firing the click — making delete/rename appear
+    // dead. Cancelling the drag here lets those clicks land normally.
+    if (e.target.closest('.card-actions, .collection-card-name, .collection-card-name-input, input, button')) {
+      e.preventDefault();
+      return;
+    }
     setDragId(colId);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', colId);

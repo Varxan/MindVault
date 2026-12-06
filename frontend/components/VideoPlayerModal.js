@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { getApiBase } from '../lib/config';
+import LighttableSendModal from './LighttableSendModal';
 
 
 function formatTimecode(seconds) {
@@ -58,6 +59,7 @@ export default function VideoPlayerModal({ link, carouselFiles = [], onClose, on
   const [gifResult, setGifResult] = useState(null);
   const [gifError, setGifError] = useState(null);
   const [downloadSuccess, setDownloadSuccess] = useState(null); // brief success toast after download
+  const [lighttableExport, setLighttableExport] = useState(null); // { kind, filename, link_id } | null
   const [downloadFolder, setDownloadFolder] = useState(null);  // cached current download folder
   const [showDownloadMenu, setShowDownloadMenu] = useState(null); // 'clip' | 'gif' | null — scoped so both bars in GIF+MP4 mode don't open together
   const [gifFps, setGifFps] = useState(25);
@@ -848,7 +850,14 @@ export default function VideoPlayerModal({ link, carouselFiles = [], onClose, on
             {(mode === 'clip' || mode === 'both') && exportResult && (
               <div className="vp-result-bar">
                 <span>Clip created ({formatSize(exportResult.size)})</span>
-                <div className="vp-download-split" style={{ marginLeft: 'auto' }}>
+                <button
+                  className="vp-result-download"
+                  style={{ marginLeft: 'auto', marginRight: '8px' }}
+                  onClick={() => setLighttableExport({ kind: 'clips', filename: exportResult.filename, link_id: link?.id })}
+                >
+                  LIGHTTABLE
+                </button>
+                <div className="vp-download-split">
                   <button
                     className="vp-result-download vp-split-main"
                     onClick={() => forceDownload(`${getApiBase()}${exportResult.clipUrl}`, exportResult.filename, () => setExportResult(null))}
@@ -881,7 +890,14 @@ export default function VideoPlayerModal({ link, carouselFiles = [], onClose, on
             {(mode === 'gif' || mode === 'both') && gifResult && (
               <div className="vp-result-bar">
                 <span>GIF created ({formatSize(gifResult.size)})</span>
-                <div className="vp-download-split" style={{ marginLeft: 'auto' }}>
+                <button
+                  className="vp-result-download"
+                  style={{ marginLeft: 'auto', marginRight: '8px' }}
+                  onClick={() => setLighttableExport({ kind: 'gifs', filename: gifResult.filename, link_id: link?.id })}
+                >
+                  LIGHTTABLE
+                </button>
+                <div className="vp-download-split">
                   <button
                     className="vp-result-download vp-split-main"
                     onClick={() => {
@@ -917,6 +933,9 @@ export default function VideoPlayerModal({ link, carouselFiles = [], onClose, on
             )}
 
             {/* Screenshot result removed — auto-downloads with shutter flash animation */}
+            {lighttableExport && (
+              <LighttableSendModal exportFile={lighttableExport} onClose={() => setLighttableExport(null)} />
+            )}
           </div>
         )}
       </div>

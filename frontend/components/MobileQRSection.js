@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import { getApiBase } from '../lib/config';
 
-const PWA_BASE_URL = process.env.NEXT_PUBLIC_PWA_URL || 'https://mind-vault-chi.vercel.app';
+// Fallback fixed 12.11.2026: pointed to the dead Vercel deployment — every
+// pairing QR without NEXT_PUBLIC_PWA_URL sent phones to the old domain.
+const PWA_BASE_URL = process.env.NEXT_PUBLIC_PWA_URL || 'https://mindvault.ch';
 const TRIAL_DAYS   = 30;
 
 export default function MobileQRSection() {

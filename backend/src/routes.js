@@ -226,6 +226,9 @@ router.use('/files/gifs', express.static(GIF_DIR));
 router.use('/files/clips', express.static(CLIP_DIR));
 router.use('/files/screenshots', express.static(SCREENSHOT_DIR));
 
+// Lighttable import (Send to Lighttable)
+router.use(require('./lighttable')({ resolveVideoPath }));
+
 // =============================================
 // LINK ENDPOINTS
 // =============================================
@@ -243,6 +246,31 @@ router.get('/links', (req, res) => {
         const spaceClause = spaceFilter ? `AND space = '${spaceFilter}'` : '';
         const links = db.prepare(`SELECT * FROM links WHERE 1=1 ${spaceClause} ORDER BY created_at DESC`).all();
         return res.json({ links, total: links.length });
+      }
+
+      // ── FTS5 first: ranked full-text search (bm25) ─────────────────────────
+      // WHOLE-WORD matching by default ("rain" must NOT find "training",
+      // "wave" must NOT find "wavestudiosny"). Prefix matching only as a
+      // second pass when exact words yield nothing (helps partial typing).
+      // Falls back to the LIKE query below if FTS is unavailable or chokes.
+      try {
+        const spaceSql = spaceFilter ? 'AND l.space = @space' : '';
+        const stmt = db.prepare(`
+          SELECT l.* FROM links_fts f
+          JOIN links l ON l.id = f.rowid
+          WHERE links_fts MATCH @q ${spaceSql}
+          ORDER BY bm25(links_fts)
+        `);
+        const params = spaceFilter ? { space: spaceFilter } : {};
+        const clean = words.map(w => w.replace(/["]/g, ''));
+
+        let links = stmt.all({ q: clean.map(w => `"${w}"`).join(' AND '), ...params });
+        if (links.length === 0) {
+          links = stmt.all({ q: clean.map(w => `"${w}"*`).join(' AND '), ...params });
+        }
+        return res.json({ links, total: links.length });
+      } catch (ftsErr) {
+        console.warn('[Search] FTS5 failed, using LIKE fallback:', ftsErr.message);
       }
 
       const conditions = words.map((_, i) => `(
@@ -1444,6 +1472,84 @@ router.patch('/links/:id/scene-analysis', (req, res) => {
   }
 });
 
+// GET /api/tag-vocab — curated tag vocabulary, grouped by category
+router.get('/tag-vocab', (req, res) => {
+  try {
+    const rows = db.prepare('SELECT main_tag, category, synonyms FROM tag_vocab ORDER BY category, main_tag').all();
+    const grouped = {};
+    for (const r of rows) {
+      (grouped[r.category] ||= []).push({
+        tag: r.main_tag,
+        synonyms: JSON.parse(r.synonyms || '[]'),
+      });
+    }
+    res.json(grouped);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/links/:id/tags — add/remove tags with vocabulary validation
+// Body: { add: [..], remove: [..], allow_unknown: false }
+// Unknown tags (not in tag_vocab, incl. synonyms) are REPORTED, not added —
+// unless allow_unknown is true. Removals always go through.
+router.patch('/links/:id/tags', (req, res) => {
+  try {
+    const link = getLinkById.get({ id: req.params.id });
+    if (!link) return res.status(404).json({ error: 'Link nicht gefunden' });
+
+    const { add = [], remove = [], allow_unknown = false } = req.body;
+    let tags = [];
+    try { tags = JSON.parse(link.tags || '[]'); } catch {}
+
+    // Remove (case-insensitive)
+    const removeSet = new Set(remove.map(t => String(t).toLowerCase().trim()));
+    tags = tags.filter(t => !removeSet.has(String(t).toLowerCase().trim()));
+
+    // Validate additions against vocabulary: a tag is known if it matches a
+    // main_tag or any synonym (case-insensitive). Synonyms resolve to main_tag.
+    const vocab = db.prepare('SELECT main_tag, synonyms FROM tag_vocab').all();
+    const lookup = new Map(); // lowercased name → main_tag
+    for (const v of vocab) {
+      lookup.set(v.main_tag.toLowerCase(), v.main_tag);
+      for (const s of JSON.parse(v.synonyms || '[]')) lookup.set(String(s).toLowerCase(), v.main_tag);
+    }
+
+    const added = [];
+    const unknown = [];
+    for (const raw of add) {
+      const t = String(raw).trim();
+      if (!t) continue;
+      const canonical = lookup.get(t.toLowerCase());
+      const finalTag = canonical || t;
+      if (!canonical && !allow_unknown) { unknown.push(t); continue; }
+      if (!tags.some(x => x.toLowerCase() === finalTag.toLowerCase())) {
+        tags.push(finalTag);
+        added.push(finalTag);
+      }
+    }
+
+    db.prepare('UPDATE links SET tags = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(JSON.stringify(tags), link.id);
+    pushEvent('link-updated', { id: link.id });
+    scheduleSync();
+
+    res.json({
+      id: link.id,
+      tags,
+      added,
+      removed: remove,
+      unknown_tags: unknown,
+      hint: unknown.length
+        ? 'Unbekannte Tags wurden NICHT hinzugefügt. Mit allow_unknown=true erzwingen oder Vokabular prüfen (GET /tag-vocab).'
+        : undefined,
+    });
+  } catch (err) {
+    console.error('Error updating tags:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/links-needing-analysis — local videos without scene_analysis yet
 router.get('/links-needing-analysis', (req, res) => {
   try {
@@ -1698,7 +1804,11 @@ router.get('/collections/:id', (req, res) => {
 });
 
 // PATCH /api/collections/:id – Collection aktualisieren
-router.patch('/collections/:id', (req, res) => {
+router.patch('/collections/:id', (req, res, next) => {
+  // Route-order guard: '/collections/reorder' is registered AFTER this route,
+  // so Express would otherwise match it here with id="reorder" → 404 and the
+  // drag-reorder would never save. Non-numeric ids fall through to later routes.
+  if (!/^\d+$/.test(req.params.id)) return next();
   try {
     const collection = getCollectionById.get({ id: req.params.id });
     if (!collection) return res.status(404).json({ error: 'Collection nicht gefunden' });
@@ -1895,7 +2005,7 @@ router.get('/settings', (req, res) => {
   try {
     const rows = getAllSettings.all();
     const settings = {};
-    const nonSensitiveKeys = ['download_path', 'cloud_backup_path', 'custom_preferred_tags', 'tag_catalog_ratio', 'custom_ai_prompt', 'preferred_ai_provider', 'use_local_clip', 'onboarding_complete'];
+    const nonSensitiveKeys = ['download_path', 'cloud_backup_path', 'custom_preferred_tags', 'tag_catalog_ratio', 'custom_ai_prompt', 'preferred_ai_provider', 'use_local_clip', 'onboarding_complete', 'lighttable_url'];
     for (const row of rows) {
       if (nonSensitiveKeys.includes(row.key)) {
         // Show full value for non-sensitive settings
@@ -1936,7 +2046,9 @@ router.patch('/settings', (req, res) => {
       'custom_preferred_tags',
       'tag_catalog_ratio',
       'custom_ai_prompt',
-      'onboarding_complete'
+      'onboarding_complete',
+      'lighttable_url',
+      'lighttable_import_key'
     ];
     if (!allowed.includes(key)) {
       return res.status(400).json({ error: 'Invalid setting key' });
@@ -1945,6 +2057,13 @@ router.patch('/settings', (req, res) => {
     // Validate API keys (non-empty if they're API keys)
     if ((key === 'anthropic_api_key' || key === 'openai_api_key') && value && value.length < 10) {
       return res.status(400).json({ error: 'API key too short' });
+    }
+
+    if (key === 'lighttable_url' && value && !/^https?:\/\/[^\s]+$/i.test(value.trim())) {
+      return res.status(400).json({ error: 'Address must start with https://' });
+    }
+    if (key === 'lighttable_import_key' && value && !value.trim().startsWith('lt_imp_')) {
+      return res.status(400).json({ error: 'Import key must start with lt_imp_' });
     }
 
     setSetting.run({ key, value: value || '' });

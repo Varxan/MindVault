@@ -239,6 +239,115 @@ server.tool(
   },
 );
 
+server.tool(
+  'create_collection',
+  'Create a new collection and return its ID.',
+  {
+    name: z.string().describe('Collection name'),
+    description: z.string().optional().describe('Optional description'),
+  },
+  async ({ name, description }) => {
+    try {
+      const c = await api('/collections', {
+        method: 'POST',
+        body: JSON.stringify({ name, description }),
+      });
+      return text(`Collection erstellt: [${c.id}] "${c.name}"`);
+    } catch (e) { return err(e); }
+  },
+);
+
+server.tool(
+  'rename_collection',
+  'Rename a collection (or update its description).',
+  {
+    id: z.number().describe('Collection ID'),
+    name: z.string().optional().describe('New name'),
+    description: z.string().optional().describe('New description'),
+  },
+  async ({ id, name, description }) => {
+    try {
+      const c = await api(`/collections/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name, description }),
+      });
+      return text(`Collection ${c.id} aktualisiert: "${c.name}"`);
+    } catch (e) { return err(e); }
+  },
+);
+
+server.tool(
+  'remove_from_collection',
+  'Remove a link from a collection (the link itself is kept).',
+  {
+    collection_id: z.number().describe('Collection ID'),
+    link_id: z.number().describe('Link ID to remove'),
+  },
+  async ({ collection_id, link_id }) => {
+    try {
+      await api(`/collections/${collection_id}/links/${link_id}`, { method: 'DELETE' });
+      return text(`Link ${link_id} aus Collection ${collection_id} entfernt.`);
+    } catch (e) { return err(e); }
+  },
+);
+
+server.tool(
+  'delete_collection',
+  'Delete a collection permanently (links are kept, only the grouping is ' +
+  'removed). DESTRUCTIVE: always confirm with the user first, then call with ' +
+  'confirm=true. Without confirm=true nothing is deleted.',
+  {
+    id: z.number().describe('Collection ID'),
+    confirm: z.boolean().describe('Must be true. Only set after the user explicitly confirmed the deletion in chat.'),
+  },
+  async ({ id, confirm }) => {
+    try {
+      if (!confirm) {
+        return text('Nicht gelöscht — delete_collection braucht confirm=true, nachdem der User der Löschung ausdrücklich zugestimmt hat.');
+      }
+      await api(`/collections/${id}`, { method: 'DELETE' });
+      return text(`Collection ${id} gelöscht (Links bleiben erhalten).`);
+    } catch (e) { return err(e); }
+  },
+);
+
+server.tool(
+  'update_tags',
+  'Add and/or remove tags on a link. Additions are validated against the ' +
+  'curated tag vocabulary (see list_tag_vocab); synonyms resolve to the main ' +
+  'tag (e.g. "backlight" → "Gegenlicht"). Unknown tags are reported back and ' +
+  'NOT added unless allow_unknown is true. Use this to fix wrong auto-tags.',
+  {
+    id: z.number().describe('Link ID'),
+    add: z.array(z.string()).optional().describe('Tags to add'),
+    remove: z.array(z.string()).optional().describe('Tags to remove'),
+    allow_unknown: z.boolean().optional().describe('Force-add tags not in the vocabulary (default false)'),
+  },
+  async ({ id, add, remove, allow_unknown }) => {
+    try {
+      const r = await api(`/links/${id}/tags`, {
+        method: 'PATCH',
+        body: JSON.stringify({ add: add || [], remove: remove || [], allow_unknown }),
+      });
+      return text(JSON.stringify(r, null, 2));
+    } catch (e) { return err(e); }
+  },
+);
+
+server.tool(
+  'list_tag_vocab',
+  'The curated tag vocabulary, grouped by category (licht, farbe, kamera, ' +
+  'format, ort, gattung, inhalt, stimmung). German main tags with English ' +
+  'synonyms. Consult this before update_tags.',
+  {},
+  async () => {
+    try {
+      const vocab = await api('/tag-vocab');
+      return text(JSON.stringify(vocab, null, 2));
+    } catch (e) { return err(e); }
+  },
+);
+
 // ── Start ─────────────────────────────────────────────────────────────────────
 
 const transport = new StdioServerTransport();

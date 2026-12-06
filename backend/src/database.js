@@ -158,6 +158,101 @@ db.exec(`
 const addDeletedUrl  = db.prepare('INSERT OR IGNORE INTO deleted_urls (url) VALUES (?)');
 const isDeletedUrl   = db.prepare('SELECT 1 FROM deleted_urls WHERE url = ?');
 
+// ── Tag vocabulary (Phase 2 of semantic search plan) ─────────────────────────
+// Curated tags with German main tag + English synonyms, grouped by category.
+// update_tags (MCP) validates against this; unknown tags are reported back
+// instead of silently created.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tag_vocab (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    main_tag TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL,
+    synonyms TEXT DEFAULT '[]'
+  )
+`);
+
+// Seed once (only when empty) — from the Bauplan vocabulary 12.11.2026
+if (db.prepare('SELECT COUNT(*) AS c FROM tag_vocab').get().c === 0) {
+  const seed = [
+    // [main_tag, category, [synonyms]]
+    ['Gegenlicht', 'licht', ['backlight']], ['hartes Licht', 'licht', ['hard light']],
+    ['weiches Licht', 'licht', ['soft light']], ['Low-Key', 'licht', []], ['High-Key', 'licht', []],
+    ['Practicals', 'licht', []], ['Fensterlicht', 'licht', ['window light']],
+    ['Toplicht', 'licht', ['top light']], ['Silhouette', 'licht', []], ['Haze', 'licht', ['nebel', 'fog']],
+    ['warm', 'farbe', []], ['kühl', 'farbe', ['cool']], ['entsättigt', 'farbe', ['desaturated']],
+    ['Pastell', 'farbe', ['pastel']], ['monochrom', 'farbe', ['monochrome']],
+    ['Schwarzweiss', 'farbe', ['black-and-white']], ['Teal-Orange', 'farbe', ['teal & orange']],
+    ['Rot-Akzent', 'farbe', ['red accent']],
+    ['Handkamera', 'kamera', ['handheld']], ['Gimbal', 'kamera', []], ['Steadicam', 'kamera', []],
+    ['Drohne', 'kamera', ['drone']], ['statisch', 'kamera', ['static', 'locked off']],
+    ['Macro', 'kamera', []], ['Tele', 'kamera', ['telephoto']], ['Weitwinkel', 'kamera', ['wide-angle']],
+    ['Untersicht', 'kamera', ['low-angle']], ['Aufsicht', 'kamera', ['high-angle']],
+    ['Top-Shot', 'kamera', ['overhead']], ['Symmetrie', 'kamera', ['symmetry']],
+    ['Rahmen im Rahmen', 'kamera', ['frame in frame']], ['Schärfeverlagerung', 'kamera', ['rack focus']],
+    ['16:9', 'format', []], ['4:3', 'format', []], ['2.39:1', 'format', ['scope']],
+    ['Hochformat', 'format', ['vertical']], ['16mm', 'format', []], ['35mm', 'format', []],
+    ['Korn', 'format', ['grain']], ['Archiv', 'format', ['archive']],
+    ['innen', 'ort', ['interior']], ['aussen', 'ort', ['exterior']], ['Studio', 'ort', []],
+    ['Natur', 'ort', ['nature']], ['Stadt', 'ort', ['city', 'urban']], ['Werkstatt', 'ort', ['workshop']],
+    ['Küche', 'ort', ['kitchen']], ['Tag', 'ort', ['day']], ['Nacht', 'ort', ['night']],
+    ['Golden Hour', 'ort', []], ['Blaue Stunde', 'ort', ['blue hour']],
+    ['Werbung', 'gattung', ['commercial']], ['Musikvideo', 'gattung', ['music video']],
+    ['Doku', 'gattung', ['documentary']], ['Branded Content', 'gattung', []],
+    ['Tanz', 'gattung', ['dance']], ['Kurzfilm', 'gattung', ['short film']],
+    ['Produktfilm', 'gattung', ['product film']], ['Tutorial', 'gattung', []],
+    ['Auto', 'inhalt', ['car', 'automotive']], ['Uhren', 'inhalt', ['watches']],
+    ['Food', 'inhalt', []], ['Mode', 'inhalt', ['fashion']], ['Luxus', 'inhalt', ['luxury']],
+    ['Sport', 'inhalt', []], ['Handwerk', 'inhalt', ['craft', 'craftsmanship']],
+    ['Familie', 'inhalt', ['family']], ['Kinder', 'inhalt', ['children', 'kids']],
+    ['Reisen', 'inhalt', ['travel']],
+    ['melancholisch', 'stimmung', ['melancholic']], ['verspielt', 'stimmung', ['playful']],
+    ['episch', 'stimmung', ['epic']], ['ruhig', 'stimmung', ['calm', 'quiet']],
+    ['unheimlich', 'stimmung', ['eerie']], ['warmherzig', 'stimmung', ['heartwarming']],
+    ['nostalgisch', 'stimmung', ['nostalgic']], ['energiegeladen', 'stimmung', ['energetic']],
+  ];
+  const ins = db.prepare('INSERT OR IGNORE INTO tag_vocab (main_tag, category, synonyms) VALUES (?, ?, ?)');
+  const seedAll = db.transaction(() => {
+    for (const [tag, cat, syn] of seed) ins.run(tag, cat, JSON.stringify(syn));
+  });
+  seedAll();
+  console.log(`[DB] tag_vocab seeded with ${seed.length} tags`);
+}
+
+// ── FTS5 full-text index over links (Phase 2) ────────────────────────────────
+// Replaces the word-by-word LIKE search with ranked full-text search (bm25).
+// Kept in sync via triggers; rebuilt on startup when out of sync.
+try {
+  db.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS links_fts USING fts5(
+      title, description, tags, note, transcript, scene_analysis,
+      content='links', content_rowid='id'
+    );
+    CREATE TRIGGER IF NOT EXISTS links_fts_ai AFTER INSERT ON links BEGIN
+      INSERT INTO links_fts(rowid, title, description, tags, note, transcript, scene_analysis)
+      VALUES (new.id, new.title, new.description, new.tags, new.note, new.transcript, new.scene_analysis);
+    END;
+    CREATE TRIGGER IF NOT EXISTS links_fts_ad AFTER DELETE ON links BEGIN
+      INSERT INTO links_fts(links_fts, rowid, title, description, tags, note, transcript, scene_analysis)
+      VALUES ('delete', old.id, old.title, old.description, old.tags, old.note, old.transcript, old.scene_analysis);
+    END;
+    CREATE TRIGGER IF NOT EXISTS links_fts_au AFTER UPDATE ON links BEGIN
+      INSERT INTO links_fts(links_fts, rowid, title, description, tags, note, transcript, scene_analysis)
+      VALUES ('delete', old.id, old.title, old.description, old.tags, old.note, old.transcript, old.scene_analysis);
+      INSERT INTO links_fts(rowid, title, description, tags, note, transcript, scene_analysis)
+      VALUES (new.id, new.title, new.description, new.tags, new.note, new.transcript, new.scene_analysis);
+    END;
+  `);
+  const ftsCount   = db.prepare('SELECT COUNT(*) AS c FROM links_fts').get().c;
+  const linksCount = db.prepare('SELECT COUNT(*) AS c FROM links').get().c;
+  if (ftsCount !== linksCount) {
+    db.exec(`INSERT INTO links_fts(links_fts) VALUES('rebuild')`);
+    console.log(`[DB] links_fts rebuilt (${linksCount} links)`);
+  }
+} catch (e) {
+  // FTS5 unavailable in this SQLite build — search falls back to LIKE
+  console.warn('[DB] FTS5 init failed, search uses LIKE fallback:', e.message);
+}
+
 const getSetting = db.prepare('SELECT value FROM settings WHERE key = ?');
 const setSetting = db.prepare(`
   INSERT INTO settings (key, value) VALUES (@key, @value)
@@ -179,6 +274,15 @@ const insertLink = db.prepare(`
 `);
 
 const getAllLinks = db.prepare('SELECT * FROM links ORDER BY created_at DESC');
+
+// Like getAllLinks but WITHOUT the embedding BLOB — library-sync runs after
+// every link change and never needs the vectors; skipping them avoids pulling
+// megabytes of binary data per sync.
+const getAllLinksForSync = db.prepare(`
+  SELECT id, url, title, description, thumbnail_url, local_thumbnail, tags,
+         source, space, created_at
+  FROM links ORDER BY created_at DESC
+`);
 
 const getLinksPaginated = db.prepare(
   'SELECT * FROM links ORDER BY created_at DESC LIMIT @limit OFFSET @offset'
@@ -306,6 +410,7 @@ module.exports = {
   isDeletedUrl,
   insertLink,
   getAllLinks,
+  getAllLinksForSync,
   getLinksPaginated,
   getLinkById,
   updateLink,

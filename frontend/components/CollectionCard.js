@@ -40,14 +40,21 @@ export default function CollectionCard({ collection, onDelete, onEdit, onClick, 
       return;
     }
     try {
-      await fetch(`${getApiBase()}/collections/${collection.id}`, {
+      const res = await fetch(`${getApiBase()}/collections/${collection.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: trimmed }),
       });
+      if (!res.ok) {
+        // Surface server errors (e.g. duplicate name, 409) instead of the UI
+        // silently showing the new name and reverting on the next poll
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Rename failed (HTTP ${res.status})`);
+      }
       if (onRenamed) onRenamed(collection.id, trimmed);
     } catch (err) {
       console.error('Rename failed:', err);
+      alert('Rename failed: ' + err.message);
       setNameValue(collection.name);
     }
     setEditingName(false);

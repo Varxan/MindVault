@@ -11,6 +11,8 @@ import PreviewModal from './PreviewModal';
 import SettingsPanel from './SettingsPanel';
 import MobileQRSection from './MobileQRSection';
 import OnboardingModal from './OnboardingModal';
+import LighttableSendModal from './LighttableSendModal';
+import LighttableSettings from './LighttableSettings';
 import Fuse from 'fuse.js';
 import { fetchLinks, fetchSources, fetchCollections, deleteLink, addLinksToCollection } from '../lib/api';
 import { getApiBase } from '../lib/config';
@@ -61,6 +63,10 @@ export default function LinkGrid() {
 
   // New SettingsPanel state
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
+
+  // Send to Lighttable: array of link ids, or null
+  const [lighttableSend, setLighttableSend] = useState(null);
+  const openLighttableSettings = () => { loadSettings(); setSettingsPage('lighttable'); setSettingsActioned(false); setSettingsOpen(true); };
 
   // Eye // Mind space filter
   const [activeSpace, setActiveSpace] = useState('eye'); // default to Eye on start
@@ -913,6 +919,11 @@ export default function LinkGrid() {
                       AI Tagging
                       <span className="settings-item-sub">Tags, Ratio &amp; Prompt</span>
                     </button>
+                    <div className="settings-divider" />
+                    <button className="settings-item" onClick={() => { setSettingsPage('lighttable'); setSettingsActioned(false); }}>
+                      Lighttable
+                      <span className="settings-item-sub">{settingsStatus.lighttable_import_key ? '● Connected' : '○ Not connected'}</span>
+                    </button>
 
                     <div className="settings-section-label">Data</div>
                     <button className="settings-item" onClick={() => { setSettingsPage('backup'); setSettingsActioned(false); }}>
@@ -1112,6 +1123,17 @@ export default function LinkGrid() {
                         </button>
                       )}
                     </div>
+                  </>
+                )}
+
+                {settingsPage === 'lighttable' && (
+                  <>
+                    <button className="settings-back" onClick={() => setSettingsPage('main')}>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+                      Back
+                    </button>
+                    <div className="settings-divider" />
+                    <LighttableSettings maskedKey={settingsStatus.lighttable_import_key} onSaved={loadSettings} />
                   </>
                 )}
 
@@ -1349,6 +1371,12 @@ export default function LinkGrid() {
             onClick={() => setShowBulkCollectionPicker(true)}
           >
             Add to collection
+          </button>
+          <button
+            className="bulk-action-btn"
+            onClick={() => setLighttableSend([...selectedLinks].map(Number))}
+          >
+            Send to Lighttable
           </button>
           <button className="bulk-cancel-btn" onClick={toggleBulkMode}>Cancel</button>
         </div>
@@ -1655,6 +1683,14 @@ export default function LinkGrid() {
         );
       })()}
 
+      {lighttableSend && (
+        <LighttableSendModal
+          linkIds={lighttableSend}
+          onClose={() => setLighttableSend(null)}
+          onOpenSettings={openLighttableSettings}
+        />
+      )}
+
       {/* New Settings Panel Modal */}
       <SettingsPanel
         isOpen={showSettingsPanel}
@@ -1827,6 +1863,12 @@ export default function LinkGrid() {
                 Show transcript
               </button>
             )}
+            <button className="card-context-item" onClick={() => {
+              setLighttableSend([Number(cardContextMenu.link.id)]);
+              setCardContextMenu(null);
+            }}>
+              Send to Lighttable
+            </button>
             {cardContextMenu.link.media_path && (
               <>
                 <div className="card-context-divider" />

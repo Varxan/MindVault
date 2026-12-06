@@ -12,7 +12,7 @@
  */
 
 const { createClient } = require('@supabase/supabase-js');
-const { getAllLinks }   = require('./database');
+const { getAllLinksForSync } = require('./database');
 const fetch            = require('node-fetch');
 const fs               = require('fs');
 const path             = require('path');
@@ -60,7 +60,7 @@ async function sync() {
   if (!supabase) return;
 
   try {
-    const allLinks = getAllLinks.all();
+    const allLinks = getAllLinksForSync.all();
     console.log(`[Library Sync] Resolving thumbnails for ${allLinks.length} links…`);
 
     const links = await Promise.all(allLinks.map(async (link) => ({

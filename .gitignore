@@ -35,3 +35,10 @@ backend/clip-models/
 bin/mac-arm64/ffmpeg
 bin/mac-arm64/ffprobe
 bin/mac-arm64/yt-dlp
+
+# Bundled Python runtime (built locally)
+backend/python-standalone/
+
+# Large videos in repo root
+/*.mov
+/Audemars*.mp4
