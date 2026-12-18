@@ -25,7 +25,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import fs from 'node:fs';
 
-const API = process.env.MINDVAULT_API || 'http://localhost:3001/api';
+const API = process.env.MINDVAULT_API || 'http://127.0.0.1:3001/api';
 
 // ── HTTP helper ───────────────────────────────────────────────────────────────
 

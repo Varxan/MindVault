@@ -4,14 +4,11 @@ import { useState } from 'react';
 import MobileQRSection from './MobileQRSection';
 import { getApiBase } from '../lib/config';
 
-const TOTAL_STEPS = 7;
+const TOTAL_STEPS = 6;
 
 export default function OnboardingModal({ onComplete }) {
   const [step, setStep] = useState(1);
-  const [telegramToken, setTelegramToken] = useState('');
-  const [savingToken, setSavingToken] = useState(false);
   const [tokenSaved, setTokenSaved] = useState(false);
-  const [wantsTelegram, setWantsTelegram] = useState(null); // null = not answered, true/false
   const [apiKey, setApiKey] = useState('');
   const [apiProvider, setApiProvider] = useState('openai');
   const [savingApi, setSavingApi] = useState(false);
@@ -33,15 +30,7 @@ export default function OnboardingModal({ onComplete }) {
     onComplete?.();
   };
 
-  const handleSaveTelegram = async () => {
-    if (!telegramToken.trim()) return;
-    setSavingToken(true);
-    try {
-      await saveSetting('telegram_bot_token', telegramToken.trim());
-      setTokenSaved(true);
-    } catch {}
-    setSavingToken(false);
-  };
+
 
   const handleSaveApi = async () => {
     if (!apiKey.trim()) return;
@@ -263,7 +252,7 @@ export default function OnboardingModal({ onComplete }) {
               </div>
               <MobileQRSection />
               <div className="ob-backup-info" style={{marginTop: 16}}>
-                <span className="ob-backup-icon" style={{fontSize: 11, fontWeight: 600, color: '#c8a84b'}}>tip</span>
+                <span className="ob-backup-icon" style={{fontSize: 11, fontWeight: 600, color: 'var(--accent)'}}>tip</span>
                 <div className="ob-backup-text">
                   <strong>Tip: Add MindVault to your share favorites</strong><br />
                   On your phone, open any content and tap the <strong>Share</strong> button. Find MindVault in the app row — on iOS tap <strong>More</strong> to add it to favorites, on Android long-press to pin it. This way MindVault always shows up first when you share something.
@@ -277,100 +266,10 @@ export default function OnboardingModal({ onComplete }) {
           </>
         )}
 
-        {/* ── Step 3: Telegram Bot (Optional) ── */}
         {step === 3 && (
           <>
             <div className="ob-body">
-              <div className="ob-step-label">Step 3 of {TOTAL_STEPS} (Optional)</div>
-              <div className="ob-title">Save links via Telegram</div>
-              {wantsTelegram === null ? (
-                <>
-                  <div className="ob-desc">
-                    You can connect a Telegram bot to send links directly to MindVault from any device. This is completely optional.
-                  </div>
-                  <div className="ob-desc" style={{fontWeight: 600, color: 'var(--text)', marginBottom: 16}}>
-                    Do you want to set up a Telegram bot?
-                  </div>
-                  <div style={{display: 'flex', gap: 10}}>
-                    <button
-                      className="ob-btn-primary"
-                      style={{flex: 1, background: 'rgba(200,168,75,0.15)', color: '#c8a84b'}}
-                      onClick={() => setWantsTelegram(true)}
-                    >
-                      Yes, set it up
-                    </button>
-                    <button
-                      className="ob-btn-primary"
-                      style={{flex: 1, background: 'var(--bg)', color: 'var(--text-muted)', border: '1px solid var(--border)'}}
-                      onClick={() => setStep(4)}
-                    >
-                      No, skip this
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="ob-desc">
-                    Great! Follow these steps to create your bot:
-                  </div>
-                  <ul className="ob-instruction-list">
-                    <li>
-                      <span className="ob-step-num">1</span>
-                      <span>Open Telegram and search for <strong style={{color:'var(--text)'}}>@BotFather</strong></span>
-                    </li>
-                    <li>
-                      <span className="ob-step-num">2</span>
-                      <span>Send <code style={{background:'var(--bg)',padding:'1px 5px',borderRadius:'4px',fontSize:'11px'}}>/newbot</code> and follow the prompts</span>
-                    </li>
-                    <li>
-                      <span className="ob-step-num">3</span>
-                      <span>Copy the token and paste it below</span>
-                    </li>
-                    <li>
-                      <span className="ob-step-num">4</span>
-                      <span>Open your bot in Telegram and send <code style={{background:'var(--bg)',padding:'1px 5px',borderRadius:'4px',fontSize:'11px'}}>/start</code></span>
-                    </li>
-                  </ul>
-                  <input
-                    className="ob-input"
-                    type="text"
-                    placeholder="Paste your bot token here..."
-                    value={telegramToken}
-                    onChange={e => setTelegramToken(e.target.value)}
-                  />
-                  {tokenSaved ? (
-                    <div className="ob-saved-badge">✓ Bot connected successfully</div>
-                  ) : (
-                    <button
-                      className="ob-btn-primary"
-                      style={{ fontSize: '12px', padding: '8px 18px' }}
-                      onClick={handleSaveTelegram}
-                      disabled={savingToken || !telegramToken.trim()}
-                    >
-                      {savingToken ? 'Connecting…' : 'Connect Bot'}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="ob-footer">
-              {wantsTelegram !== null ? (
-                <>
-                  <button className="ob-btn-skip" onClick={() => setStep(4)}>Skip</button>
-                  <button className="ob-btn-primary" onClick={() => setStep(4)}>
-                    {tokenSaved ? 'Next →' : 'Continue →'}
-                  </button>
-                </>
-              ) : <span />}
-            </div>
-          </>
-        )}
-
-        {/* ── Step 4: Backup & Terms ── */}
-        {step === 4 && (
-          <>
-            <div className="ob-body">
-              <div className="ob-step-label">Step 4 of {TOTAL_STEPS}</div>
+              <div className="ob-step-label">Step 3 of {TOTAL_STEPS}</div>
               <div className="ob-title">Your data, your control</div>
               <div className="ob-desc">
                 All your links, tags, and media are stored <strong style={{color:'var(--text)'}}>locally on your Mac</strong>. Nothing is sent to any server by default.
@@ -390,7 +289,7 @@ export default function OnboardingModal({ onComplete }) {
                 </div>
               </div>
               <div className="ob-backup-info" style={{borderColor: 'rgba(200,168,75,0.3)', background: 'rgba(200,168,75,0.05)'}}>
-                <span className="ob-backup-icon" style={{fontSize: 14, color: '#c8a84b', fontFamily: 'var(--font-body)'}}>—</span>
+                <span className="ob-backup-icon" style={{fontSize: 14, color: 'var(--accent)', fontFamily: 'var(--font-body)'}}>—</span>
                 <div className="ob-backup-text">
                   <strong>Please note</strong><br />
                   MindVault stores everything locally on your computer. While we do our best to keep your data safe, we cannot guarantee against data loss. We strongly recommend setting up a cloud backup. By continuing, you acknowledge that you are responsible for backing up your own data.
@@ -413,7 +312,7 @@ export default function OnboardingModal({ onComplete }) {
               <span />
               <button
                 className="ob-btn-primary"
-                onClick={() => setStep(5)}
+                onClick={() => setStep(4)}
                 disabled={!termsAccepted}
                 style={{opacity: termsAccepted ? 1 : 0.4, cursor: termsAccepted ? 'pointer' : 'not-allowed'}}
               >
@@ -424,10 +323,10 @@ export default function OnboardingModal({ onComplete }) {
         )}
 
         {/* ── Step 5: AI Tagging ── */}
-        {step === 5 && (
+        {step === 4 && (
           <>
             <div className="ob-body">
-              <div className="ob-step-label">Step 5 of {TOTAL_STEPS}</div>
+              <div className="ob-step-label">Step 4 of {TOTAL_STEPS}</div>
               <div className="ob-title">Smart tagging with AI</div>
               <div className="ob-desc">
                 MindVault automatically tags your saved content using AI. You can use the <strong style={{color:'var(--text)'}}>local CLIP model</strong> (no internet, no key needed) or connect an API for more powerful tagging.
@@ -464,17 +363,17 @@ export default function OnboardingModal({ onComplete }) {
               )}
             </div>
             <div className="ob-footer">
-              <button className="ob-btn-skip" onClick={() => setStep(6)}>Use local CLIP only</button>
-              <button className="ob-btn-primary" onClick={() => setStep(6)}>Next →</button>
+              <button className="ob-btn-skip" onClick={() => setStep(5)}>Use local CLIP only</button>
+              <button className="ob-btn-primary" onClick={() => setStep(5)}>Next →</button>
             </div>
           </>
         )}
 
         {/* ── Step 6: Chrome Extension ── */}
-        {step === 6 && (
+        {step === 5 && (
           <>
             <div className="ob-body">
-              <div className="ob-step-label">Step 6 of {TOTAL_STEPS}</div>
+              <div className="ob-step-label">Step 5 of {TOTAL_STEPS}</div>
               <div className="ob-title">Browser Extension</div>
               <div className="ob-desc">
                 The MindVault browser extension lets you save any page, image, or video to your library with one click, without leaving your browser.
@@ -500,14 +399,14 @@ export default function OnboardingModal({ onComplete }) {
               </div>
             </div>
             <div className="ob-footer">
-              <button className="ob-btn-skip" onClick={() => setStep(7)}>Skip for now</button>
-              <button className="ob-btn-primary" onClick={() => setStep(7)}>Next →</button>
+              <button className="ob-btn-skip" onClick={() => setStep(6)}>Skip for now</button>
+              <button className="ob-btn-primary" onClick={() => setStep(6)}>Next →</button>
             </div>
           </>
         )}
 
         {/* ── Step 7: Done ── */}
-        {step === 7 && (
+        {step === 6 && (
           <>
             <div className="ob-body" style={{textAlign:'center', paddingTop: 52}}>
               <div className="ob-title" style={{textAlign:'center'}}>You&apos;re all set</div>

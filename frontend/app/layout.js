@@ -1,4 +1,5 @@
 import './globals.css';
+import Toaster from '../components/Toaster';
 import { Inter } from 'next/font/google';
 
 // next/font downloads Inter at BUILD TIME and serves it from your own domain.
@@ -75,7 +76,7 @@ export default function RootLayout({ children }) {
           });
         `}} />
       </head>
-      <body>{children}</body>
+      <body>{children}<Toaster /></body>
     </html>
   );
 }

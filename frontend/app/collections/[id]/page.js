@@ -7,6 +7,7 @@ import { useParams, useRouter } from 'next/navigation';
 import LinkCard from '../../../components/LinkCard';
 import { fetchLinks, fetchCollectionById, updateCollection, removeLinkFromCollection } from '../../../lib/api';
 import { getApiBase } from '../../../lib/config';
+import { toast } from '../../../lib/toast';
 
 
 export default function CollectionDetailPage() {
@@ -55,7 +56,7 @@ export default function CollectionDetailPage() {
       setLinks((prev) => prev.filter((l) => l.id !== linkId));
       setCollection((prev) => prev ? { ...prev, link_count: prev.link_count - 1 } : prev);
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     }
   };
 
@@ -66,7 +67,7 @@ export default function CollectionDetailPage() {
       setCollection((prev) => ({ ...prev, name: nameValue.trim() }));
       setEditingName(false);
     } catch (err) {
-      alert(err.message);
+      toast(err.message);
     }
   };
 
@@ -76,7 +77,7 @@ export default function CollectionDetailPage() {
       setCollection((prev) => ({ ...prev, description: descValue.trim() || null }));
       setEditingDesc(false);
     } catch (err) {
-      alert(err.message);
+      toast(err.message);
     }
   };
 
@@ -184,7 +185,7 @@ export default function CollectionDetailPage() {
               padding: '0 0 3px 0',
               transition: 'color 0.15s',
             }}
-            onMouseEnter={e => e.target.style.color = '#c8a84b'}
+            onMouseEnter={e => e.target.style.color = 'var(--accent)'}
             onMouseLeave={e => e.target.style.color = 'var(--text-muted)'}
           >
             Collections
@@ -208,7 +209,7 @@ export default function CollectionDetailPage() {
               style={{
                 display: 'inline-block',
                 borderBottom: '2px solid #c8a84b',
-                color: '#c8a84b',
+                color: 'var(--accent)',
                 padding: '2px 20px',
                 fontSize: '11px',
                 fontWeight: 600,

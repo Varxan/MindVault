@@ -36,7 +36,6 @@ const { analyzeContent, getAIStatus, checkClipAvailable } = require('./ai');
 const { downloadThumbnail, generateVideoThumbnail, THUMB_DIR, FFMPEG } = require('./thumbnails');
 const { downloadMedia, getDownloadedFiles, isYtdlpInstalled, getMediaInfo, MEDIA_DIR } = require('./downloader');
 const { transcribeMedia, transcribeFromUrl, isWhisperAvailable, isWhisperCompatible } = require('./whisper');
-const { embedText, isEmbeddingAvailable, cosineSimilarity, vecToBuffer, bufferToVec, buildEmbedText } = require('./embeddings');
 const librarySync = require('./library-sync');
 
 // Debounced sync: waits 5s after last change before pushing to Supabase
@@ -147,28 +146,6 @@ function replaceAITags(linkId, aiTags) {
   pushEvent('link-updated', { id: linkId });
 }
 
-// ── Helper: generate + store semantic embedding for a link (async, fire-and-forget) ──
-async function generateAndStoreEmbedding(linkId) {
-  try {
-    const available = await isEmbeddingAvailable();
-    if (!available) return; // sentence-transformers not installed — skip silently
-
-    const link = db.prepare('SELECT * FROM links WHERE id = ?').get(linkId);
-    if (!link) return;
-
-    const text = buildEmbedText(link);
-    if (!text) return;
-
-    const vec = await embedText(text);
-    if (!vec) return;
-
-    db.prepare('UPDATE links SET embedding = ? WHERE id = ?').run(vecToBuffer(vec), linkId);
-    console.log(`[Embed] ✅ Embedding stored for link ${linkId}`);
-  } catch (err) {
-    console.log(`[Embed] ⚠️  Failed for link ${linkId}: ${err.message}`);
-  }
-}
-// ─────────────────────────────────────────────────────────────────────────────
 
 // Helper: resolve absolute path for a video link (media_path or file_path/upload)
 function resolveVideoPath(link) {
@@ -443,16 +420,11 @@ router.post('/links', async (req, res) => {
             }
           }).catch(err => {
             console.log(`[AI] Analyse fehlgeschlagen für Link ${linkId}: ${err.message}`);
-          }).finally(() => {
-            generateAndStoreEmbedding(linkId);
           });
-        } else {
-          generateAndStoreEmbedding(linkId);
         }
       } catch (bgErr) {
         console.log(`[Metadata] Background fetch failed for ${url}: ${bgErr.message}`);
         // Link already saved — just no metadata. Not critical.
-        generateAndStoreEmbedding(linkId);
       }
     });
 
@@ -479,8 +451,6 @@ router.post('/links', async (req, res) => {
           db.prepare('UPDATE links SET transcript = ? WHERE id = ?').run(transcript, capturedLinkId);
           console.log(`[Whisper] 💾 Hidden transcript stored for Mind link ${capturedLinkId}`);
 
-          // Re-embed with transcript for richer semantic search
-          generateAndStoreEmbedding(capturedLinkId);
           pushEvent('link-updated', { id: capturedLinkId });
         } catch (err) {
           console.log(`[Whisper] ⚠️  Background transcription failed for ${capturedLinkId}: ${err.message}`);
@@ -537,8 +507,6 @@ router.patch('/links/:id', (req, res) => {
             db.prepare('UPDATE links SET transcript = ? WHERE id = ?').run(transcript, capturedLinkId);
             console.log(`[Whisper] 💾 Hidden transcript stored for moved Mind link ${capturedLinkId}`);
 
-            // Re-embed with transcript for richer semantic search
-            generateAndStoreEmbedding(capturedLinkId);
             pushEvent('link-updated', { id: capturedLinkId });
           } catch (err) {
             console.log(`[Whisper] ⚠️  Background transcription failed for moved link ${capturedLinkId}: ${err.message}`);
@@ -594,90 +562,6 @@ router.delete('/links/:id', (req, res) => {
   } catch (err) {
     console.error('Error deleting link:', err);
     res.status(500).json({ error: 'Fehler beim Löschen des Links' });
-  }
-});
-
-// =============================================
-// SEMANTIC SEARCH
-// =============================================
-
-// GET /api/search/semantic?q=...&space=eye|mind&limit=20
-// Returns links sorted by semantic similarity to the query.
-// Falls back gracefully if sentence-transformers is not installed.
-router.get('/search/semantic', async (req, res) => {
-  try {
-    const query      = (req.query.q || '').trim();
-    const spaceFilter = req.query.space && ['eye', 'mind'].includes(req.query.space)
-      ? req.query.space : null;
-    const limit      = Math.min(parseInt(req.query.limit) || 20, 100);
-
-    if (!query) return res.status(400).json({ error: 'Query parameter ?q= is required' });
-
-    // Check availability
-    const available = await isEmbeddingAvailable();
-    if (!available) {
-      return res.status(503).json({
-        error: 'Semantic search not available — run setup-whisper.sh to install sentence-transformers',
-        fallback: true,
-      });
-    }
-
-    // Embed the query
-    const queryVec = await embedText(query);
-    if (!queryVec) return res.status(500).json({ error: 'Failed to embed query' });
-
-    // Load all links that have an embedding stored
-    const clause = spaceFilter ? `WHERE embedding IS NOT NULL AND space = '${spaceFilter}'` : 'WHERE embedding IS NOT NULL';
-    const rows = db.prepare(`SELECT * FROM links ${clause}`).all();
-
-    if (rows.length === 0) {
-      return res.json({ links: [], total: 0, message: 'No embeddings found — save some links first' });
-    }
-
-    // Score each link
-    const scored = rows.map(link => {
-      const vec = bufferToVec(link.embedding);
-      const score = vec ? cosineSimilarity(queryVec, vec) : 0;
-      return { ...link, embedding: undefined, _score: score }; // strip blob from response
-    });
-
-    // Sort by score descending, filter by minimum threshold, return top N
-    const SEMANTIC_THRESHOLD = 0.20; // below this = not semantically related
-    scored.sort((a, b) => b._score - a._score);
-    const top = scored.filter(l => l._score >= SEMANTIC_THRESHOLD).slice(0, limit);
-
-    console.log(`[Embed] 🔍 Semantic search "${query}" → top score: ${scored[0]?._score?.toFixed(3)}, ${top.length}/${scored.length} above threshold`);
-
-    res.json({ links: top, total: top.length, query });
-  } catch (err) {
-    console.error('[Embed] Semantic search error:', err);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// POST /api/backfill-embeddings – Generate embeddings for all links that don't have one
-router.post('/backfill-embeddings', async (req, res) => {
-  try {
-    const available = await isEmbeddingAvailable();
-    if (!available) {
-      return res.status(503).json({ error: 'sentence-transformers not installed' });
-    }
-
-    const links = db.prepare('SELECT id FROM links WHERE embedding IS NULL').all();
-    res.json({ message: `Backfilling ${links.length} links in background…`, count: links.length });
-
-    // Process sequentially in background (avoid hammering CPU)
-    (async () => {
-      let done = 0;
-      for (const { id } of links) {
-        await generateAndStoreEmbedding(id);
-        done++;
-        if (done % 10 === 0) console.log(`[Embed] Backfill progress: ${done}/${links.length}`);
-      }
-      console.log(`[Embed] ✅ Backfill complete — ${done} links embedded`);
-    })();
-  } catch (err) {
-    res.status(500).json({ error: err.message });
   }
 });
 
@@ -1005,7 +889,6 @@ router.post('/links/:id/download', async (req, res) => {
               // Store in hidden `transcript` column — NOT in user-visible note
               db.prepare('UPDATE links SET transcript = ? WHERE id = ?').run(transcript, capturedId);
               console.log(`[Whisper] 💾 Transcript stored (hidden) for link ${capturedId} (${transcript.split(/\s+/).length} words)`);
-              generateAndStoreEmbedding(capturedId);
             }
 
             return analyzeContent(result.filepath, {
@@ -1242,7 +1125,6 @@ router.post('/links/:id/analyze', (req, res) => {
         }
       }
 
-      generateAndStoreEmbedding(capturedLinkId);
       pushEvent('link-updated', { id: capturedLinkId });
       console.log(`[Analyze] ✅ Re-analyse abgeschlossen für ${capturedLinkId}`);
     } catch (err) {
@@ -1267,7 +1149,6 @@ router.post('/links/:id/analyze', (req, res) => {
         db.prepare('UPDATE links SET transcript = ? WHERE id = ?').run(transcript, capturedLinkId);
         console.log(`[Whisper] 💾 Re-transcription stored for Mind link ${capturedLinkId}`);
 
-        generateAndStoreEmbedding(capturedLinkId);
         pushEvent('link-updated', { id: capturedLinkId });
       } catch (err) {
         console.log(`[Whisper] ⚠️  Re-transcription failed for ${capturedLinkId}: ${err.message}`);
@@ -1710,16 +1591,17 @@ router.post('/links/:id/set-thumbnail', async (req, res) => {
       return res.status(400).json({ error: 'Video-Datei nicht gefunden' });
     }
 
-    const { execSync } = require('child_process');
+    const { execFile } = require('child_process');
     const crypto = require('crypto');
     const hash = crypto.createHash('md5').update(videoPath + '-thumb-' + Math.round(parseFloat(time) * 100)).digest('hex');
     const filename = `${hash}.jpg`;
     const filepath = path.join(THUMB_DIR, filename);
 
-    execSync(
-      `"${FFMPEG}" -y -ss ${parseFloat(time)} -i "${videoPath}" -vframes 1 -q:v 2 "${filepath}"`,
-      { stdio: 'pipe' }
-    );
+    const seekTime = Number.isFinite(parseFloat(time)) ? Math.max(0, parseFloat(time)) : 0;
+    await new Promise((resolve, reject) => {
+      execFile(FFMPEG, ['-y', '-ss', String(seekTime), '-i', videoPath, '-vframes', '1', '-q:v', '2', filepath],
+        { timeout: 30000 }, (err) => (err ? reject(err) : resolve()));
+    });
 
     if (!fs.existsSync(filepath) || fs.statSync(filepath).size < 500) {
       return res.status(500).json({ error: 'Frame konnte nicht extrahiert werden' });
@@ -2020,7 +1902,6 @@ router.get('/settings', (req, res) => {
       }
     }
     // Also indicate if .env fallback is active
-    settings._env_telegram = !!process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_BOT_TOKEN !== 'YOUR_TELEGRAM_BOT_TOKEN_HERE';
     settings._env_ai = !!process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_API_KEY !== 'YOUR_KEY_HERE';
     res.json(settings);
   } catch (err) {
@@ -2034,7 +1915,6 @@ router.patch('/settings', (req, res) => {
   try {
     const { key, value } = req.body;
     const allowed = [
-      'telegram_bot_token',
       'anthropic_api_key',
       'openai_api_key',
       'preferred_ai_provider',
@@ -2985,14 +2865,14 @@ router.post('/repair-thumbnails', async (req, res) => {
         if (!newFile && link.url && (link.url.includes('instagram.com') || link.url.includes('youtube.com') || link.url.includes('vimeo.com'))) {
           try {
             console.log(`[Repair] Trying yt-dlp thumbnail extraction for: ${link.url}`);
-            const { execSync } = require('child_process');
+            const { execFile } = require('child_process');
             const ytdlpPath = process.env.BUNDLED_BIN_PATH
               ? path.join(process.env.BUNDLED_BIN_PATH, 'yt-dlp')
               : 'yt-dlp';
-            const thumbUrl = execSync(
-              `"${ytdlpPath}" --get-thumbnail "${link.url}" 2>/dev/null`,
-              { encoding: 'utf-8', timeout: 15000 }
-            ).trim();
+            const thumbUrl = await new Promise((resolve) => {
+              execFile(ytdlpPath, ['--get-thumbnail', '--', link.url], { encoding: 'utf-8', timeout: 15000 },
+                (err, stdout) => resolve(err ? '' : String(stdout).trim()));
+            });
             if (thumbUrl && thumbUrl.startsWith('http')) {
               newFile = await downloadThumbnail(thumbUrl);
             }

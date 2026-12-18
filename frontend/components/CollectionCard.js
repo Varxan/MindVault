@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { getApiBase } from '../lib/config';
+import { toast } from '../lib/toast';
 
 
 export default function CollectionCard({ collection, onDelete, onEdit, onClick, onRenamed }) {
@@ -54,7 +55,7 @@ export default function CollectionCard({ collection, onDelete, onEdit, onClick, 
       if (onRenamed) onRenamed(collection.id, trimmed);
     } catch (err) {
       console.error('Rename failed:', err);
-      alert('Rename failed: ' + err.message);
+      toast('Rename failed: ' + err.message);
       setNameValue(collection.name);
     }
     setEditingName(false);

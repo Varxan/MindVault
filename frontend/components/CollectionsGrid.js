@@ -6,6 +6,7 @@ import CollectionCard from './CollectionCard';
 import CollectionForm from './CollectionForm';
 import { fetchCollections, deleteCollection } from '../lib/api';
 import { getApiBase } from '../lib/config';
+import { toast } from '../lib/toast';
 
 export default function CollectionsGrid() {
   const router = useRouter();
@@ -42,7 +43,7 @@ export default function CollectionsGrid() {
       await deleteCollection(id);
       setCollections((prev) => prev.filter((c) => c.id !== id));
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     }
   };
 
@@ -145,7 +146,7 @@ export default function CollectionsGrid() {
           <span style={{
             display: 'inline-block',
             borderBottom: '2px solid #c8a84b',
-            color: '#c8a84b',
+            color: 'var(--accent)',
             padding: '4px 20px',
             fontSize: '11px',
             fontWeight: 600,

@@ -2,7 +2,7 @@
 
 // SVG platform logos — real brand icons, small & clean
 export default function SourceLogo({ source, size = 14 }) {
-  const color = '#999';
+  const color = 'var(--text-muted)';
 
   const logos = {
     instagram: (

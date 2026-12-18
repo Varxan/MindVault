@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { getApiBase } from '../lib/config';
 
 
-export default function SettingsPanel({ isOpen, onClose, settingsStatus, onSettingsUpdate }) {
+export default function SettingsPanel({ isOpen, onClose, settingsStatus, onSettingsUpdate, inline = false }) {
   const [anthropicKey, setAnthropicKey] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
   const [preferredProvider, setPreferredProvider] = useState('local_clip');
@@ -90,14 +90,8 @@ export default function SettingsPanel({ isOpen, onClose, settingsStatus, onSetti
 
   if (!isOpen) return null;
 
-  return (
-    <div className="sp-overlay" onClick={onClose}>
-      <div className="sp-box" onClick={e => e.stopPropagation()}>
-
-        <div className="sp-header">
-          <span>AI Provider</span>
-          <button className="sp-close" onClick={onClose}>✕</button>
-        </div>
+  const body = (
+    <>
 
         {/* Provider toggle */}
         <div className="sp-provider-row">
@@ -127,7 +121,7 @@ export default function SettingsPanel({ isOpen, onClose, settingsStatus, onSetti
         <div className="sp-divider"/>
 
         {preferredProvider === 'local_clip' && (
-          <div style={{ textAlign: 'center', color: '#666', fontSize: '13px', padding: '20px 0' }}>
+          <div style={{ textAlign: 'center', color: 'var(--text-dim)', fontSize: '13px', padding: '20px 0' }}>
             ✓ Local CLIP enabled<br/>
             <span style={{ fontSize: '12px', opacity: 0.7 }}>Private, offline, no API key needed</span>
           </div>
@@ -210,6 +204,19 @@ export default function SettingsPanel({ isOpen, onClose, settingsStatus, onSetti
           </>
         )}
 
+    </>
+  );
+
+  if (inline) return <div className="sp-inline">{body}</div>;
+
+  return (
+    <div className="sp-overlay" onClick={onClose}>
+      <div className="sp-box" onClick={e => e.stopPropagation()}>
+        <div className="sp-header">
+          <span>AI Provider</span>
+          <button className="sp-close" onClick={onClose}>✕</button>
+        </div>
+        {body}
       </div>
     </div>
   );

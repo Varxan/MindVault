@@ -2,7 +2,7 @@ const fetch = require('node-fetch');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const os = require('os');
 const DEV_DATA_ROOT_TH = path.join(os.homedir(), 'Library', 'Application Support', 'mindvault', 'data');
@@ -20,6 +20,11 @@ function findFfmpeg() {
   return 'ffmpeg';
 }
 const FFMPEG = findFfmpeg();
+// ffprobe lives next to ffmpeg (bundled or Homebrew); fall back to PATH
+const FFPROBE = (() => {
+  const sibling = path.join(path.dirname(FFMPEG), 'ffprobe');
+  return path.isAbsolute(FFMPEG) && fs.existsSync(sibling) ? sibling : 'ffprobe';
+})();
 
 // Ensure thumbnail directory exists
 if (!fs.existsSync(THUMB_DIR)) {
@@ -108,11 +113,9 @@ function guessExtension(url) {
  */
 function generateVideoThumbnail(videoPath) {
   try {
-    const { execSync } = require('child_process');
-
-    // Get video duration
-    const durationStr = execSync(
-      `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${videoPath}"`,
+    // Get video duration (argument list, no shell)
+    const durationStr = execFileSync(FFPROBE,
+      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', videoPath],
       { encoding: 'utf-8' }
     ).trim();
     const duration = parseFloat(durationStr) || 0;
@@ -124,10 +127,8 @@ function generateVideoThumbnail(videoPath) {
 
     // Extract a single frame
     try {
-      execSync(
-        `"${FFMPEG}" -y -ss ${seekTo} -i "${videoPath}" -vframes 1 -q:v 2 "${filepath}"`,
-        { encoding: 'utf-8', stdio: 'pipe' }
-      );
+      execFileSync(FFMPEG, ['-y', '-ss', String(seekTo), '-i', videoPath, '-vframes', '1', '-q:v', '2', filepath],
+        { encoding: 'utf-8', stdio: 'pipe' });
     } catch (e) {
       console.log(`[Thumb] ffmpeg error: ${e.stderr || e.message}`);
       return null;

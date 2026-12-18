@@ -44,7 +44,7 @@ export default function MobileQRSection() {
 
   if (loading) {
     return (
-      <div style={{ padding: '20px', textAlign: 'center', color: '#666', fontSize: '13px' }}>
+      <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-dim)', fontSize: '13px' }}>
         Loading…
       </div>
     );
@@ -52,7 +52,7 @@ export default function MobileQRSection() {
 
   if (!deviceId) {
     return (
-      <div style={{ padding: '12px', fontSize: '12px', color: '#888', lineHeight: 1.6 }}>
+      <div style={{ padding: '12px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.6 }}>
         No device data found. Make sure MindVault is activated.
       </div>
     );
@@ -61,7 +61,7 @@ export default function MobileQRSection() {
   return (
     <div style={{ padding: '4px 0' }}>
       {/* Instructions */}
-      <div style={{ fontSize: '12px', color: '#888', marginBottom: '12px', lineHeight: 1.5 }}>
+      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px', lineHeight: 1.5 }}>
         Scan with your phone to install the app and connect to your library.
       </div>
 
@@ -75,7 +75,7 @@ export default function MobileQRSection() {
       }}>
         {qrSvg
           ? <div dangerouslySetInnerHTML={{ __html: qrSvg }} />
-          : <div style={{ width: 160, height: 160, background: '#eee', borderRadius: 4 }} />
+          : <div style={{ width: 160, height: 160, background: 'var(--text)', borderRadius: 4 }} />
         }
       </div>
 
@@ -92,7 +92,7 @@ export default function MobileQRSection() {
           background: copied ? 'rgba(74,222,128,0.07)' : 'rgba(255,255,255,0.04)',
           border: `1px solid ${copied ? 'rgba(74,222,128,0.25)' : 'rgba(255,255,255,0.08)'}`,
           borderRadius: '10px',
-          color: copied ? '#4ade80' : '#888',
+          color: copied ? '#4ade80' : 'var(--text-muted)',
           fontSize: '12px',
           fontWeight: 500,
           cursor: 'pointer',
@@ -118,7 +118,7 @@ export default function MobileQRSection() {
         )}
       </button>
 
-      <div style={{ fontSize: '10px', color: '#555', marginTop: '8px', lineHeight: 1.4 }}>
+      <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '8px', lineHeight: 1.4 }}>
         This link is unique to your device. Keep it private.
       </div>
     </div>

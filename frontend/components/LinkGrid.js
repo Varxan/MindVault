@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { createPortal } from 'react-dom';
 import LinkCard from './LinkCard';
 import SourceFilter from './SourceFilter';
 import CollectionFilter from './CollectionFilter';
@@ -16,7 +17,23 @@ import LighttableSettings from './LighttableSettings';
 import Fuse from 'fuse.js';
 import { fetchLinks, fetchSources, fetchCollections, deleteLink, addLinksToCollection } from '../lib/api';
 import { getApiBase } from '../lib/config';
+import { toast } from '../lib/toast';
 
+
+// Collapsible group in the settings window
+function SettingsGroup({ title, sub, order, defaultOpen = false, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className={`sg ${open ? 'sg-open' : ''}`} style={{ order }}>
+      <button className="sg-head" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        <span className="sg-title">{title}</span>
+        {sub && <span className="sg-sub">{sub}</span>}
+        <span className="sg-chev" aria-hidden="true">{open ? '−' : '+'}</span>
+      </button>
+      {open && <div className="sg-body">{children}</div>}
+    </section>
+  );
+}
 
 export default function LinkGrid() {
   const router = useRouter();
@@ -48,10 +65,7 @@ export default function LinkGrid() {
   // Settings menu
   const [collectionsDropdownOpen, setCollectionsDropdownOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsActioned, setSettingsActioned] = useState(false);
-  const [settingsPage, setSettingsPage] = useState('main'); // 'main' | 'tokens' | 'downloads' | 'backup' | 'tagging'
   const [settingsStatus, setSettingsStatus] = useState({});
-  const [telegramToken, setTelegramToken] = useState('');
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showLicenseModal, setShowLicenseModal] = useState(false);
   const [licenseKey, setLicenseKey] = useState('');
@@ -61,12 +75,17 @@ export default function LinkGrid() {
   // Search focus tracking — needed to temporarily disable drag region
   const [searchFocused, setSearchFocused] = useState(false);
 
-  // New SettingsPanel state
-  const [showSettingsPanel, setShowSettingsPanel] = useState(false);
 
   // Send to Lighttable: array of link ids, or null
   const [lighttableSend, setLighttableSend] = useState(null);
-  const openLighttableSettings = () => { loadSettings(); setSettingsPage('lighttable'); setSettingsActioned(false); setSettingsOpen(true); };
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e) => { if (e.key === 'Escape') setSettingsOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settingsOpen]);
+
+  const openLighttableSettings = () => { loadSettings(); setSettingsOpen(true); };
 
   // Eye // Mind space filter
   const [activeSpace, setActiveSpace] = useState('eye'); // default to Eye on start
@@ -93,7 +112,7 @@ export default function LinkGrid() {
       if (!res.ok) throw new Error('Failed');
       refresh();
     } catch (err) {
-      alert('Error moving link: ' + err.message);
+      toast('Error moving link: ' + err.message);
     }
   };
 
@@ -112,7 +131,7 @@ export default function LinkGrid() {
       if (!res.ok) throw new Error('Failed');
     } catch (err) {
       setAnalyzingIds(prev => { const n = new Set(prev); n.delete(String(link.id)); return n; });
-      alert('Error re-analyzing link: ' + err.message);
+      toast('Error re-analyzing link: ' + err.message);
     }
     // Note: analyzingIds entry is removed when link-updated SSE fires (see SSE handler below)
   };
@@ -130,7 +149,7 @@ export default function LinkGrid() {
       if (!res.ok) throw new Error('Download failed');
       refresh();
     } catch (err) {
-      alert('Re-download failed: ' + err.message);
+      toast('Re-download failed: ' + err.message);
     }
   };
 
@@ -144,7 +163,7 @@ export default function LinkGrid() {
       if (!res.ok) throw new Error('Failed');
       refresh();
     } catch (err) {
-      alert('Error deleting cache file: ' + err.message);
+      toast('Error deleting cache file: ' + err.message);
     }
   };
 
@@ -156,7 +175,7 @@ export default function LinkGrid() {
   const [aiStatus, setAiStatus] = useState(null); // null | { ok, errorType, message, provider }
   const handleRepairThumbnails = async () => {
     setRepairStatus('running');
-    setSettingsActioned(true);
+   
     try {
       const res = await fetch(`${getApiBase()}/repair-thumbnails`, { method: 'POST' });
       const data = await res.json();
@@ -255,7 +274,7 @@ export default function LinkGrid() {
       if (!res.ok) throw new Error('Failed');
       loadSettings();
     } catch (err) {
-      alert('Error saving: ' + err.message);
+      toast('Error saving: ' + err.message);
     }
   };
 
@@ -273,7 +292,7 @@ export default function LinkGrid() {
       URL.revokeObjectURL(url);
       setSettingsOpen(false);
     } catch (err) {
-      alert('Export failed: ' + err.message);
+      toast('Export failed: ' + err.message);
     }
   };
 
@@ -290,11 +309,11 @@ export default function LinkGrid() {
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.error);
-      alert(`Import done: ${result.imported} new links, ${result.skipped} already existed, ${result.collections} collections`);
+      toast(`Import done: ${result.imported} new links, ${result.skipped} already existed, ${result.collections} collections`);
       setSettingsOpen(false);
       refresh();
     } catch (err) {
-      alert('Import failed: ' + err.message);
+      toast('Import failed: ' + err.message);
     } finally {
       e.target.value = '';
     }
@@ -603,10 +622,11 @@ export default function LinkGrid() {
 
       // ── Settings dropdown ──────────────────────────────────────────────
       if (settingsOpen) {
+        // The window is portaled to <body>; it closes itself via its overlay.
         const wrapper = document.querySelector('.settings-menu-wrapper');
-        if (wrapper && !wrapper.contains(e.target)) {
+        const inWindow = e.target.closest && e.target.closest('.settings-overlay');
+        if (wrapper && !wrapper.contains(e.target) && !inWindow) {
           setSettingsOpen(false);
-          setSettingsActioned(false);
         }
       }
       // ── Source filter dropdown ─────────────────────────────────────────
@@ -651,7 +671,7 @@ export default function LinkGrid() {
       setTotal((prev) => prev - 1);
       spaceCacheRef.current[activeSpace] = null; // invalidate so next tab-switch re-fetches
     } catch (err) {
-      alert('Delete error: ' + err.message);
+      toast('Delete error: ' + err.message);
     }
   };
 
@@ -674,9 +694,9 @@ export default function LinkGrid() {
       const msg = data.savedKept > 0
         ? `Cache cleared — ${data.deletedFiles} file${data.deletedFiles !== 1 ? 's' : ''} deleted, ${data.savedKept} saved file${data.savedKept !== 1 ? 's' : ''} kept.`
         : `Cache cleared — ${data.deletedFiles} file${data.deletedFiles !== 1 ? 's' : ''} deleted.`;
-      alert(msg);
+      toast(msg);
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     }
   };
 
@@ -688,9 +708,9 @@ export default function LinkGrid() {
       if (!res.ok) throw new Error(data.error || 'Failed');
       setSettingsOpen(false);
       refresh();
-      alert(`All cache cleared — ${data.deletedFiles} file${data.deletedFiles !== 1 ? 's' : ''} deleted.`);
+      toast(`All cache cleared — ${data.deletedFiles} file${data.deletedFiles !== 1 ? 's' : ''} deleted.`);
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     }
   };
 
@@ -717,7 +737,7 @@ export default function LinkGrid() {
       setSelectedLinks(new Set());
       loadCollections();
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     }
   };
 
@@ -801,7 +821,7 @@ export default function LinkGrid() {
                 background: 'transparent',
                 border: 'none',
                 borderBottom: activeSpace === tab.value ? '2px solid #c8a84b' : '2px solid transparent',
-                color: activeSpace === tab.value ? '#c8a84b' : '#888',
+                color: activeSpace === tab.value ? 'var(--accent)' : 'var(--text-muted)',
                 padding: '4px 20px',
                 fontSize: '11px',
                 fontWeight: activeSpace === tab.value ? 600 : 400,
@@ -879,101 +899,70 @@ export default function LinkGrid() {
               </>
             )}
           </div>
-          <div className="settings-menu-wrapper" onClick={e => e.stopPropagation()} onMouseLeave={() => { if (settingsActioned) setSettingsOpen(false); }}>
+          <div className="settings-menu-wrapper" onClick={e => e.stopPropagation()}>
             <button
               className={`header-btn settings-btn ${settingsOpen ? 'active' : ''}`}
-              onClick={() => { setSettingsOpen(!settingsOpen); setSettingsActioned(false); setSettingsPage('main'); if (!settingsOpen) loadSettings(); }}
+              onClick={() => { setSettingsOpen(!settingsOpen); if (!settingsOpen) loadSettings(); }}
               title="Settings"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
-            {settingsOpen && (
-              <div className="settings-dropdown" onClick={e => e.stopPropagation()}>
-                {settingsPage === 'main' && (
-                  <>
-                    <div className="settings-section-label">Appearance</div>
-                    <button className="settings-item" onClick={() => { handleToggleTheme(); setSettingsActioned(true); }}>
-                      {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-                      <span className="settings-item-sub">Switch to {theme === 'dark' ? 'white' : 'black'} theme</span>
-                    </button>
+            {settingsOpen && createPortal(
+              <div className="settings-overlay" onClick={() => setSettingsOpen(false)}>
+              <div className="settings-window" role="dialog" aria-label="Settings" onClick={e => e.stopPropagation()}>
+                <div className="settings-window-head">
+                  <span>Settings</span>
+                  <button className="settings-window-close" onClick={() => setSettingsOpen(false)} aria-label="Close">✕</button>
+                </div>
+                <div className="settings-window-body">
+                <SettingsGroup title="General" order={1} defaultOpen>
+                  <button className="settings-item" onClick={handleToggleTheme}>
+                    {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                    <span className="settings-item-sub">Switch to {theme === 'dark' ? 'white' : 'black'} theme</span>
+                  </button>
+                  <button className="settings-item" onClick={() => { setSettingsOpen(false); setShowQRModal(true); }}>
+                    Connect phone
+                    <span className="settings-item-sub">Scan QR code to install app</span>
+                  </button>
+                </SettingsGroup>
 
-                    <div className="settings-section-label">Mobile</div>
-                    <button className="settings-item" onClick={() => { setSettingsOpen(false); setShowQRModal(true); }}>
-                      Connect phone
-                      <span className="settings-item-sub">Scan QR code to install app</span>
-                    </button>
-                    <div className="settings-section-label">Settings</div>
-                    <button className="settings-item" onClick={() => { setShowSettingsPanel(true); setSettingsActioned(true); }}>
-                      AI Provider
-                      <span className="settings-item-sub">
-                        {settingsStatus.anthropic_api_key || settingsStatus.openai_api_key ? '● Connected' : '○ No key set'}
-                      </span>
-                    </button>
-                    <div className="settings-divider" />
-                    <button className="settings-item" onClick={() => { setSettingsPage('downloads'); setSettingsActioned(false); }}>
-                      Export &amp; Import
-                      <span className="settings-item-sub">Export folder &amp; import storage</span>
-                    </button>
-                    <div className="settings-divider" />
-                    <button className="settings-item" onClick={() => { setSettingsPage('tagging'); setSettingsActioned(false); }}>
-                      AI Tagging
-                      <span className="settings-item-sub">Tags, Ratio &amp; Prompt</span>
-                    </button>
-                    <div className="settings-divider" />
-                    <button className="settings-item" onClick={() => { setSettingsPage('lighttable'); setSettingsActioned(false); }}>
-                      Lighttable
-                      <span className="settings-item-sub">{settingsStatus.lighttable_import_key ? '● Connected' : '○ Not connected'}</span>
-                    </button>
+                <SettingsGroup
+                  title="AI Provider"
+                  sub={settingsStatus.anthropic_api_key || settingsStatus.openai_api_key ? '● Connected' : 'Local CLIP'}
+                  order={2}
+                >
+                  <SettingsPanel inline isOpen settingsStatus={settingsStatus} onSettingsUpdate={loadSettings} />
+                </SettingsGroup>
 
-                    <div className="settings-section-label">Data</div>
-                    <button className="settings-item" onClick={() => { setSettingsPage('backup'); setSettingsActioned(false); }}>
-                      Backup
-                      <span className="settings-item-sub">{settingsStatus.cloud_backup_path ? 'Cloud sync active' : 'Backup & Import'}</span>
-                    </button>
-                    <div className="settings-divider" />
-                    <button className="settings-item" onClick={() => { importRef.current?.click(); }}>
-                      Import library
-                      <span className="settings-item-sub">Restore from backup file</span>
-                    </button>
+                <SettingsGroup title="Maintenance" order={7}>
+                  <button className="settings-item" onClick={handleRepairThumbnails} disabled={repairStatus === 'running'}>
+                    {repairStatus === 'running' ? 'Scanning…' : 'Repair thumbnails'}
+                    <span className="settings-item-sub">
+                      {repairStatus === 'running'
+                        ? 'Checking all links…'
+                        : repairStatus?.fixed !== undefined
+                          ? repairStatus.fixed > 0
+                            ? `✓ Fixed ${repairStatus.fixed} of ${repairStatus.missing} missing`
+                            : repairStatus.missing === 0
+                              ? '✓ All thumbnails OK'
+                              : `${repairStatus.missing} missing, could not fix`
+                          : repairStatus?.error
+                            ? `Error: ${repairStatus.error}`
+                            : 'Re-download missing thumbnails'}
+                    </span>
+                  </button>
+                  <button className="settings-item" onClick={handleClearCache}>
+                    Clear cache
+                    <span className="settings-item-sub">Delete unsaved media only</span>
+                  </button>
+                  <button className="settings-item settings-item-danger" onClick={handleClearAllCache}>
+                    Clear ALL cache
+                    <span className="settings-item-sub">Delete everything including saved</span>
+                  </button>
+                </SettingsGroup>
 
-                    <div className="settings-section-label">Maintenance</div>
-                    <button className="settings-item" onClick={handleRepairThumbnails} disabled={repairStatus === 'running'}>
-                      {repairStatus === 'running' ? 'Scanning…' : 'Repair thumbnails'}
-                      <span className="settings-item-sub">
-                        {repairStatus === 'running'
-                          ? 'Checking all links…'
-                          : repairStatus?.fixed !== undefined
-                            ? repairStatus.fixed > 0
-                              ? `✓ Fixed ${repairStatus.fixed} of ${repairStatus.missing} missing`
-                              : repairStatus.missing === 0
-                                ? '✓ All thumbnails OK'
-                                : `${repairStatus.missing} missing, could not fix`
-                            : repairStatus?.error
-                              ? `Error: ${repairStatus.error}`
-                              : 'Re-download missing thumbnails'}
-                      </span>
-                    </button>
-                    <div className="settings-divider" />
-                    <button className="settings-item" onClick={() => { handleClearCache(); setSettingsActioned(true); }}>
-                      Clear cache
-                      <span className="settings-item-sub">Delete unsaved media only</span>
-                    </button>
-                    <button className="settings-item settings-item-danger" onClick={() => { handleClearAllCache(); setSettingsActioned(true); }}>
-                      Clear ALL cache
-                      <span className="settings-item-sub">Delete everything including saved</span>
-                    </button>
-                  </>
-                )}
 
-                {/* Telegram settings hidden — bot integration disabled in 0.9.3 */}
-
-                {settingsPage === 'downloads' && (
-                  <>
-                    <button className="settings-back" onClick={() => setSettingsPage('main')}>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-                      Back
-                    </button>
-                    <div className="settings-divider" />
+                <SettingsGroup title="Export &amp; Import" order={5} sub={settingsStatus.download_path ? 'Custom folder' : null}>
                     <div className="settings-field">
                       <label>Export folder</label>
                       <span className="settings-field-status">
@@ -997,7 +986,7 @@ export default function LinkGrid() {
                       {settingsStatus.download_path && (
                         <button
                           onClick={() => handleSaveToken('download_path', '')}
-                          style={{ marginTop: '6px', background: 'none', border: 'none', color: '#888', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+                          style={{ marginTop: '6px', background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
                         >
                           Reset to default (~/Downloads)
                         </button>
@@ -1027,7 +1016,7 @@ export default function LinkGrid() {
                       {settingsStatus.media_storage_path && (
                         <button
                           onClick={() => handleSaveToken('media_storage_path', '')}
-                          style={{ marginTop: '6px', background: 'none', border: 'none', color: '#888', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+                          style={{ marginTop: '6px', background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
                         >
                           Reset to internal storage
                         </button>
@@ -1062,34 +1051,32 @@ export default function LinkGrid() {
                               try {
                                 const res = await fetch(`${getApiBase()}/move-media-cache`, { method: 'POST' });
                                 const data = await res.json();
-                                if (res.ok) alert(`Moved ${data.moved} file${data.moved !== 1 ? 's' : ''} to new location.`);
-                                else alert('Error: ' + data.error);
-                              } catch (err) { alert('Error: ' + err.message); }
+                                if (res.ok) toast(`Moved ${data.moved} file${data.moved !== 1 ? 's' : ''} to new location.`);
+                                else toast('Error: ' + data.error);
+                              } catch (err) { toast('Error: ' + err.message); }
                             }}
-                            style={{ background: 'none', border: 'none', color: '#aaa', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0, textAlign: 'left' }}
+                            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0, textAlign: 'left' }}
                           >
                             Move existing files here
                           </button>
                           <button
                             onClick={() => handleSaveToken('media_cache_path', '')}
-                            style={{ background: 'none', border: 'none', color: '#888', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0, textAlign: 'left' }}
+                            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0, textAlign: 'left' }}
                           >
                             Reset to internal storage
                           </button>
                         </div>
                       )}
                     </div>
-                  </>
-                )}
+                </SettingsGroup>
 
-                {settingsPage === 'backup' && (
-                  <>
-                    <button className="settings-back" onClick={() => setSettingsPage('main')}>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-                      Back
+                <SettingsGroup title="Backup" order={6} sub={settingsStatus.cloud_backup_path ? '● Cloud sync' : null}>
+                    <button className="settings-item" onClick={() => importRef.current?.click()}>
+                      Import library
+                      <span className="settings-item-sub">Restore from backup file</span>
                     </button>
                     <div className="settings-divider" />
-                    <button className="settings-item" onClick={() => { window.open(`${getApiBase()}/backup`, '_blank'); setSettingsActioned(true); }}>
+                    <button className="settings-item" onClick={() => { window.open(`${getApiBase()}/backup`, '_blank'); }}>
                       Create backup now
                       <span className="settings-item-sub">HTML with thumbnails + JSON download</span>
                     </button>
@@ -1117,33 +1104,19 @@ export default function LinkGrid() {
                       {settingsStatus.cloud_backup_path && (
                         <button
                           onClick={() => handleSaveToken('cloud_backup_path', '')}
-                          style={{ marginTop: '6px', background: 'none', border: 'none', color: '#888', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+                          style={{ marginTop: '6px', background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
                         >
                           Remove cloud backup
                         </button>
                       )}
                     </div>
-                  </>
-                )}
+                </SettingsGroup>
 
-                {settingsPage === 'lighttable' && (
-                  <>
-                    <button className="settings-back" onClick={() => setSettingsPage('main')}>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-                      Back
-                    </button>
-                    <div className="settings-divider" />
+                <SettingsGroup title="Lighttable" order={4} sub={settingsStatus.lighttable_import_key ? '● Connected' : 'Not connected'}>
                     <LighttableSettings maskedKey={settingsStatus.lighttable_import_key} onSaved={loadSettings} />
-                  </>
-                )}
+                </SettingsGroup>
 
-                {settingsPage === 'tagging' && (
-                  <>
-                    <button className="settings-back" onClick={() => setSettingsPage('main')}>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-                      Back
-                    </button>
-                    <div className="settings-divider" />
+                <SettingsGroup title="AI Tagging" order={3} sub={null}>
 
                     {/* Preferred Tags */}
                     <div className="settings-field">
@@ -1170,7 +1143,7 @@ export default function LinkGrid() {
                     <div className="settings-field" style={{ opacity: hasApiKey ? 1 : 0.4, pointerEvents: hasApiKey ? 'auto' : 'none' }}>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         AI Interpreted Tags
-                        {!hasApiKey && <span style={{ fontSize: '9px', color: 'var(--text-dim)', fontWeight: 400, letterSpacing: '0.03em' }}>— requires API key</span>}
+                        {!hasApiKey && <span style={{ fontSize: '11px', color: 'var(--text-dim)', fontWeight: 400, letterSpacing: '0.03em' }}>— requires API key</span>}
                       </label>
                       <span className="settings-field-hint" style={{ marginBottom: '8px' }}>
                         How many additional tags the AI can freely invent beyond the catalog (e.g. &ldquo;red light&rdquo;, &ldquo;smoke effect&rdquo;).
@@ -1212,7 +1185,7 @@ export default function LinkGrid() {
                     <div className="settings-field" style={{ opacity: hasApiKey ? 1 : 0.4, pointerEvents: hasApiKey ? 'auto' : 'none' }}>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         Custom AI Prompt
-                        {!hasApiKey && <span style={{ fontSize: '9px', color: 'var(--text-dim)', fontWeight: 400, letterSpacing: '0.03em' }}>— requires API key</span>}
+                        {!hasApiKey && <span style={{ fontSize: '11px', color: 'var(--text-dim)', fontWeight: 400, letterSpacing: '0.03em' }}>— requires API key</span>}
                       </label>
                       <span className="settings-field-hint" style={{ marginBottom: '6px' }}>
                         Additional instructions for the AI tagger. Gets appended to the standard prompt.
@@ -1247,17 +1220,19 @@ export default function LinkGrid() {
                               title="Click to remove"
                             >
                               <span style={{ flex: 1 }}>{line}</span>
-                              <span style={{ fontSize: '9px', opacity: 0.6, flexShrink: 0 }}>✕</span>
+                              <span style={{ fontSize: '11px', opacity: 0.6, flexShrink: 0 }}>✕</span>
                             </span>
                           ))}
                         </div>
                       )}
                     </div>
                     ); })()}
-                  </>
-                )}
+                </SettingsGroup>
 
+                </div>
               </div>
+              </div>,
+              document.body
             )}
           </div>
         </div>
@@ -1633,7 +1608,7 @@ export default function LinkGrid() {
                           <div key={i} className="mv-tag-chip active">
                             {tag}
                             <span
-                              style={{ fontSize: '9px', opacity: 0.6, cursor: 'pointer', marginLeft: '2px' }}
+                              style={{ fontSize: '11px', opacity: 0.6, cursor: 'pointer', marginLeft: '2px' }}
                               onClick={(e) => { e.stopPropagation(); removeUserTag(tag); }}
                             >✕</span>
                           </div>
@@ -1691,13 +1666,6 @@ export default function LinkGrid() {
         />
       )}
 
-      {/* New Settings Panel Modal */}
-      <SettingsPanel
-        isOpen={showSettingsPanel}
-        onClose={() => setShowSettingsPanel(false)}
-        settingsStatus={settingsStatus}
-        onSettingsUpdate={loadSettings}
-      />
 
       {/* QR Code Modal */}
       {showQRModal && (
@@ -1726,7 +1694,7 @@ export default function LinkGrid() {
           <div
             onClick={e => e.stopPropagation()}
             style={{
-              background: '#141414',
+              background: 'var(--surface)',
               border: '1px solid rgba(255,255,255,0.08)',
               borderRadius: '20px',
               padding: '28px 28px 24px',
@@ -1746,11 +1714,11 @@ export default function LinkGrid() {
                 border: 'none', borderRadius: '50%',
                 width: 28, height: 28,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                cursor: 'pointer', color: '#666',
+                cursor: 'pointer', color: 'var(--text-dim)',
                 transition: 'background 0.15s, color 0.15s',
               }}
-              onMouseEnter={e => { e.currentTarget.style.background='rgba(255,255,255,0.1)'; e.currentTarget.style.color='#aaa'; }}
-              onMouseLeave={e => { e.currentTarget.style.background='rgba(255,255,255,0.06)'; e.currentTarget.style.color='#666'; }}
+              onMouseEnter={e => { e.currentTarget.style.background='rgba(255,255,255,0.1)'; e.currentTarget.style.color='var(--text-muted)'; }}
+              onMouseLeave={e => { e.currentTarget.style.background='rgba(255,255,255,0.06)'; e.currentTarget.style.color='var(--text-dim)'; }}
             >
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                 <path d="M1 1l10 10M11 1L1 11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
@@ -1759,10 +1727,10 @@ export default function LinkGrid() {
 
             {/* Header */}
             <div style={{ marginBottom: 20 }}>
-              <div style={{ color: '#e8e8e8', fontSize: 15, fontWeight: 650, marginBottom: 4 }}>
+              <div style={{ color: 'var(--text)', fontSize: 15, fontWeight: 650, marginBottom: 4 }}>
                 Connect phone
               </div>
-              <div style={{ color: '#555', fontSize: 12, lineHeight: 1.5 }}>
+              <div style={{ color: 'var(--text-dim)', fontSize: 12, lineHeight: 1.5 }}>
                 Scan to install the app and connect to your library
               </div>
             </div>
@@ -1790,11 +1758,11 @@ export default function LinkGrid() {
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ background:'#1a1a1a', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'16px', padding:'28px 28px 24px', width:'100%', maxWidth:'360px' }}
+            style={{ background:'var(--surface)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'16px', padding:'28px 28px 24px', width:'100%', maxWidth:'360px' }}
           >
-            <div style={{ fontSize:'15px', fontWeight:650, color:'#e8e8e8', marginBottom:'6px' }}>Enter License Key</div>
-            <div style={{ fontSize:'12px', color:'#555', marginBottom:'20px', lineHeight:1.5 }}>
-              Get your key at <span style={{ color:'#c8a84b' }}>mindvault.app</span>
+            <div style={{ fontSize:'15px', fontWeight:650, color:'var(--text)', marginBottom:'6px' }}>Enter License Key</div>
+            <div style={{ fontSize:'12px', color:'var(--text-dim)', marginBottom:'20px', lineHeight:1.5 }}>
+              Get your key at <span style={{ color:'var(--accent)' }}>mindvault.app</span>
             </div>
             <input
               autoFocus
@@ -1802,7 +1770,7 @@ export default function LinkGrid() {
               onChange={e => { setLicenseKey(e.target.value); setLicenseStatus(null); }}
               onKeyDown={e => { if (e.key === 'Enter') handleActivateLicense(); if (e.key === 'Escape') setShowLicenseModal(false); }}
               placeholder="XXXX-XXXX-XXXX-XXXX"
-              style={{ width:'100%', boxSizing:'border-box', background:'rgba(255,255,255,0.05)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:'8px', padding:'10px 12px', color:'#e8e8e8', fontSize:'13px', fontFamily:'monospace', letterSpacing:'0.05em', outline:'none', marginBottom:'12px' }}
+              style={{ width:'100%', boxSizing:'border-box', background:'rgba(255,255,255,0.05)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:'8px', padding:'10px 12px', color:'var(--text)', fontSize:'13px', fontFamily:'monospace', letterSpacing:'0.05em', outline:'none', marginBottom:'12px' }}
             />
             {licenseStatus === 'ok' && (
               <div style={{ color:'#4ade80', fontSize:'12px', marginBottom:'10px' }}>✓ License activated! Thank you.</div>
@@ -1813,12 +1781,12 @@ export default function LinkGrid() {
             <div style={{ display:'flex', gap:'8px' }}>
               <button
                 onClick={() => setShowLicenseModal(false)}
-                style={{ flex:1, background:'rgba(255,255,255,0.05)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'8px', color:'#666', fontSize:'12px', padding:'8px', cursor:'pointer' }}
+                style={{ flex:1, background:'rgba(255,255,255,0.05)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'8px', color:'var(--text-dim)', fontSize:'12px', padding:'8px', cursor:'pointer' }}
               >Cancel</button>
               <button
                 onClick={handleActivateLicense}
                 disabled={licenseStatus === 'activating'}
-                style={{ flex:2, background:'#c8a84b', border:'none', borderRadius:'8px', color:'#000', fontSize:'12px', fontWeight:650, padding:'8px', cursor:'pointer', opacity: licenseStatus === 'activating' ? 0.6 : 1 }}
+                style={{ flex:2, background:'var(--accent)', border:'none', borderRadius:'8px', color:'#000', fontSize:'12px', fontWeight:650, padding:'8px', cursor:'pointer', opacity: licenseStatus === 'activating' ? 0.6 : 1 }}
               >{licenseStatus === 'activating' ? 'Activating…' : 'Activate'}</button>
             </div>
           </div>

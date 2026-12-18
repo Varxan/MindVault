@@ -1,6 +1,6 @@
 {
   "name": "mindvault",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "description": "MindVault – Personal visual inspiration tool",
   "private": true,
   "main": "electron/main.js",
@@ -28,10 +28,10 @@
   },
   "devDependencies": {
     "@electron/notarize": "^2.5.0",
-    "@electron/rebuild": "^3.6.0",
+    "@electron/rebuild": "^4.2.1",
     "concurrently": "^8.2.2",
     "dotenv": "^16.0.0",
-    "electron": "^33.0.0",
+    "electron": "^45.7.0",
     "electron-builder": "^25.1.8",
     "wait-on": "^8.0.1"
   },
@@ -95,7 +95,13 @@
       },
       {
         "from": "backend/node_modules",
-        "to": "backend/node_modules"
+        "to": "backend/node_modules",
+        "filter": [
+          "**/*",
+          "!better-sqlite3/prebuilds/linux*",
+          "!better-sqlite3/prebuilds/win32*",
+          "!better-sqlite3/prebuilds/darwin-x64*"
+        ]
       },
       {
         "from": "frontend/.next/standalone",
@@ -144,5 +150,6 @@
     },
     "nodeGypRebuild": false,
     "buildDependenciesFromSource": false
-  }
+  },
+  "author": "Marco Frei"
 }

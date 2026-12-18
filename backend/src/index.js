@@ -3,7 +3,6 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const routes = require('./routes');
-const { createBot } = require('./bot');
 const { runAutoBackup } = require('./backup');
 const supabasePoller = require('./supabase-poller');
 const librarySync    = require('./library-sync');
@@ -18,23 +17,45 @@ const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
   : [];
 
+// Only this Mac may talk to the backend: the server listens on 127.0.0.1,
+// and every request must come from a local page, the MindVault browser
+// extension or a configured origin.
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true; // Electron main process, MCP server, curl
+  if (origin.startsWith('chrome-extension://') || origin.startsWith('moz-extension://')) return true;
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  try {
+    const u = new URL(origin);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && LOCAL_HOSTNAMES.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Block DNS rebinding: a foreign website pointing its own domain at 127.0.0.1
+// arrives with that domain in the Host header.
+app.use((req, res, next) => {
+  const host = String(req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
+  if (host && !LOCAL_HOSTNAMES.has(host)) return res.status(403).json({ error: 'Forbidden host' });
+  next();
+});
+
+// Block cross-site requests: CORS only hides responses, it does not stop a
+// foreign page from sending a POST. Reject state-changing requests from
+// origins that are not ours.
+app.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  if (!isAllowedOrigin(req.headers.origin)) return res.status(403).json({ error: 'Forbidden origin' });
+  next();
+});
+
 app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin) return callback(null, true); // Electron / curl / no-origin
-    const isLocalhost = origin.includes('localhost') || origin.includes('127.0.0.1');
-    const isLAN = origin.match(/^https?:\/\/192\.168\./) ||
-                  origin.match(/^https?:\/\/10\./) ||
-                  origin.match(/^https?:\/\/172\.(1[6-9]|2\d|3[01])\./);
-    const isAllowed = ALLOWED_ORIGINS.some(o => origin.startsWith(o));
-    const isBrowserExtension = origin.startsWith('chrome-extension://') ||
-                               origin.startsWith('moz-extension://');
-    if (isLocalhost || isLAN || isAllowed || isBrowserExtension) return callback(null, true);
-    callback(null, false);
-  },
+  origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
   credentials: true,
 }));
 app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // API Routes
 app.use('/api', routes);
@@ -93,15 +114,10 @@ app.get('/api/device-info', (req, res) => {
   }
 });
 
-// Start Express server — bind to 0.0.0.0 for local network access
-app.listen(PORT, '0.0.0.0', () => {
-  const os = require('os');
-  const localIP = Object.values(os.networkInterfaces())
-    .flat()
-    .find(i => i.family === 'IPv4' && !i.internal)?.address || 'localhost';
-  console.log(`\n🧠 MindVault Backend running on http://localhost:${PORT}`);
-  console.log(`📡 Local network access: http://${localIP}:${PORT}`);
-  console.log(`🔗 Share endpoint: POST http://${localIP}:${PORT}/api/share\n`);
+// Start Express server — loopback only. Phones reach MindVault through the
+// share queue on mindvault.ch, never directly over the local network.
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`\n🧠 MindVault Backend running on http://127.0.0.1:${PORT}\n`);
 
   // One-time migration: remove deleted movement tags from custom_preferred_tags
   setImmediate(() => {
@@ -147,31 +163,6 @@ app.listen(PORT, '0.0.0.0', () => {
   // change their APIs — without this, every breakage needs a full app release.
   require('./downloader').startYtdlpAutoUpdate();
 });
-
-// Start Telegram Bot (DB setting takes priority over .env)
-const { getSetting } = require('./database');
-function getTelegramToken() {
-  const dbVal = getSetting.get('telegram_bot_token');
-  if (dbVal && dbVal.value && dbVal.value.length > 0) return dbVal.value;
-  return process.env.TELEGRAM_BOT_TOKEN;
-}
-
-const BOT_TOKEN = getTelegramToken();
-
-if (BOT_TOKEN && BOT_TOKEN !== 'YOUR_TELEGRAM_BOT_TOKEN_HERE') {
-  const bot = createBot(BOT_TOKEN);
-  bot.launch();
-  console.log('🤖 Telegram Bot started!\n');
-
-  // Graceful shutdown — stop bot without re-emitting the signal.
-  // bot.stop() may return void or a Promise depending on Telegraf version.
-  const stopBot = () => { try { const p = bot.stop(); if (p && p.catch) p.catch(() => {}); } catch {} };
-  process.once('SIGINT', stopBot);
-  process.once('SIGTERM', stopBot);
-} else {
-  console.log('⚠️  No Telegram Bot Token set.');
-  console.log('   Set your token in Settings or backend/.env to start the bot.\n');
-}
 
 // Global error handlers — prevent crashes from unhandled errors in async routes
 process.on('unhandledRejection', (reason, promise) => {

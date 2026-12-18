@@ -7,6 +7,7 @@ import SourceLogo from './SourceLogo';
 import { fetchCollectionsForLink, addLinksToCollection, removeLinkFromCollection } from '../lib/api';
 import CollectionForm from './CollectionForm';
 import { getApiBase } from '../lib/config';
+import { toast } from '../lib/toast';
 
 
 export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh, onContextMenu, isAnalyzing }) {
@@ -95,7 +96,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
       setMediaSaved(data.saved);
       onRefresh?.();
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     }
   };
 
@@ -147,7 +148,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
 
       onRefresh?.();
     } catch (err) {
-      alert('Download error: ' + err.message);
+      toast('Download error: ' + err.message);
     } finally {
       setDownloading(false);
     }
@@ -166,7 +167,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
 
       onRefresh?.();
     } catch (err) {
-      alert('Analysis error: ' + err.message);
+      toast('Analysis error: ' + err.message);
     } finally {
       setAnalyzing(false);
     }
@@ -189,7 +190,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
       setAllCollections(res);
       setCollectionsMenuOpen(true);
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     } finally {
       setCollectionsLoading(false);
     }
@@ -215,7 +216,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
       }
       onRefresh?.();
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     }
   };
 
@@ -231,7 +232,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
       }
       onRefresh?.();
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     }
   };
 
@@ -338,7 +339,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
                 `Also delete the file from disk?\n\nOK = delete file · Cancel = keep file`
               );
               const res = await fetch(`${getApiBase()}/links/${link.id}?deleteFile=${deleteFile}`, { method: 'DELETE' });
-              if (!res.ok) { const d = await res.json().catch(() => ({})); alert('Delete error: ' + (d.error || 'Failed')); return; }
+              if (!res.ok) { const d = await res.json().catch(() => ({})); toast('Delete error: ' + (d.error || 'Failed')); return; }
               // Use onRemoveFromState to skip the second confirm + re-delete in handleDelete
               (onRemoveFromState || onDelete)(link.id);
             } else {
@@ -527,7 +528,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
                 setNoteEditing(false);
                 onRefresh?.();
               } catch (err) {
-                alert('Error saving note');
+                toast('Error saving note');
               } finally {
                 setSavingNote(false);
               }
@@ -635,7 +636,7 @@ export default function LinkCard({ link, onDelete, onRemoveFromState, onRefresh,
                     setTagInput('');
                     onRefresh?.();
                   } catch (err) {
-                    alert('Error saving tags');
+                    toast('Error saving tags');
                   } finally {
                     setSavingTags(false);
                   }

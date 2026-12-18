@@ -1,4 +1,21 @@
-const { execSync } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
+
+// Run a binary with an argument list (no shell, so file names and request
+// values can never be interpreted as commands) without blocking the server.
+function run(bin, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { maxBuffer: 64 * 1024 * 1024, ...opts }, (err, stdout, stderr) => {
+      if (err) { err.stderr = stderr; return reject(err); }
+      resolve(stdout);
+    });
+  });
+}
+
+// Coerce a request value to a finite number, or fall back.
+function num(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
 const path = require('path');
 const fs = require('fs');
 const { MEDIA_DIR } = require('./downloader');
@@ -40,6 +57,11 @@ if (!fs.existsSync(GIF_DIR)) {
  * @returns {Promise<{filename, filepath, gifUrl}>}
  */
 async function createGif(videoPath, startTime, endTime, fps = 25, width = 480, colors = 256) {
+  startTime = num(startTime); endTime = num(endTime);
+  fps = Math.max(1, Math.min(60, Math.round(num(fps, 25))));
+  width = Math.round(num(width, 480));
+  if (width !== -1) width = Math.max(16, Math.min(3840, width));
+  colors = Math.round(num(colors, 256));
   try {
     // Validate input
     if (!fs.existsSync(videoPath)) {
@@ -73,21 +95,23 @@ async function createGif(videoPath, startTime, endTime, fps = 25, width = 480, c
     const paletteFile = path.join(GIF_DIR, `palette-${timestamp}.png`);
 
     // Generate palette for better quality GIFs (colors control compression)
-    const paletteCmd = `"${FFMPEG}" -y -ss ${startTime} -t ${duration} -i "${videoPath}" -vf "fps=${fps},scale=${width}:-1:flags=lanczos,palettegen=max_colors=${maxColors}" "${paletteFile}"`;
+    const paletteArgs = ['-y', '-ss', String(startTime), '-t', String(duration), '-i', videoPath,
+      '-vf', `fps=${fps},scale=${width}:-1:flags=lanczos,palettegen=max_colors=${maxColors}`, paletteFile];
 
     console.log(`[GIF Creator] Generating palette (${maxColors} colors)...`);
     try {
-      execSync(paletteCmd, { encoding: 'utf-8', stdio: 'pipe' });
+      await run(FFMPEG, paletteArgs);
     } catch (e) {
       throw new Error(`ffmpeg palette error: ${e.stderr || e.message}`);
     }
 
     // Generate GIF using palette
-    const gifCmd = `"${FFMPEG}" -y -ss ${startTime} -t ${duration} -i "${videoPath}" -i "${paletteFile}" -lavfi "fps=${fps},scale=${width}:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=sierra2_4a" "${filepath}"`;
+    const gifArgs = ['-y', '-ss', String(startTime), '-t', String(duration), '-i', videoPath, '-i', paletteFile,
+      '-lavfi', `fps=${fps},scale=${width}:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=sierra2_4a`, filepath];
 
     console.log(`[GIF Creator] Generating GIF...`);
     try {
-      execSync(gifCmd, { encoding: 'utf-8', stdio: 'pipe' });
+      await run(FFMPEG, gifArgs);
     } catch (e) {
       throw new Error(`ffmpeg gif error: ${e.stderr || e.message}`);
     }
@@ -125,8 +149,8 @@ async function createGif(videoPath, startTime, endTime, fps = 25, width = 480, c
  */
 function getVideoDuration(videoPath) {
   try {
-    const cmd = `${FFPROBE} -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${videoPath}"`;
-    const output = execSync(cmd, { encoding: 'utf-8' }).trim();
+    const output = execFileSync(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1', videoPath], { encoding: 'utf-8' }).trim();
     return parseFloat(output);
   } catch (err) {
     console.error('Error getting video duration:', err.message);
@@ -186,6 +210,7 @@ if (!fs.existsSync(SCREENSHOT_DIR)) {
  * @returns {Promise<{filename, filepath, url, size}>}
  */
 async function createScreenshot(videoPath, time) {
+  time = Math.max(0, num(time));
   try {
     if (!fs.existsSync(videoPath)) {
       throw new Error(`Video file not found: ${videoPath}`);
@@ -198,8 +223,7 @@ async function createScreenshot(videoPath, time) {
     console.log(`[Still Grab] Extracting frame at ${time}s from ${videoPath}`);
 
     // Extract single frame at native resolution, no scaling
-    const cmd = `${FFMPEG} -y -ss ${time} -i "${videoPath}" -frames:v 1 -q:v 1 "${filepath}" 2>/dev/null`;
-    execSync(cmd, { encoding: 'utf-8', stdio: 'pipe', timeout: 30000 });
+    await run(FFMPEG, ['-y', '-ss', String(time), '-i', videoPath, '-frames:v', '1', '-q:v', '1', filepath], { timeout: 30000 });
 
     if (!fs.existsSync(filepath)) {
       throw new Error('Screenshot failed - file was not created');
@@ -247,6 +271,7 @@ if (!fs.existsSync(CLIP_DIR)) {
  * @returns {Promise<{filename, filepath, clipUrl, size, duration}>}
  */
 async function createClip(videoPath, startTime, endTime, options = {}) {
+  startTime = num(startTime); endTime = num(endTime);
   try {
     if (!fs.existsSync(videoPath)) {
       throw new Error(`Video file not found: ${videoPath}`);
@@ -260,14 +285,15 @@ async function createClip(videoPath, startTime, endTime, options = {}) {
     const timestamp = Date.now();
     const filename = `clip-${timestamp}.mp4`;
     const filepath = path.join(CLIP_DIR, filename);
-    const maxSizeBytes = options.maxSizeMB ? options.maxSizeMB * 1024 * 1024 : null;
+    const maxSizeMB = num(options.maxSizeMB, 0);
+    const maxSizeBytes = maxSizeMB > 0 ? maxSizeMB * 1024 * 1024 : null;
 
     console.log(`[Clip Export] Creating clip: ${filename}`);
     console.log(`  - Video: ${videoPath}`);
     console.log(`  - Duration: ${startTime}s to ${endTime}s (${duration}s)`);
     if (maxSizeBytes) console.log(`  - Max size: ${options.maxSizeMB} MB`);
 
-    let cmd;
+    let args;
 
     if (maxSizeBytes) {
       // Calculate target bitrate to fit under maxSize
@@ -285,14 +311,19 @@ async function createClip(videoPath, startTime, endTime, options = {}) {
       console.log(`  - Target video bitrate: ${videoBitrateKbps}k (audio: ${audioBitrate}k)`);
 
       // Two-pass would be ideal but single-pass with constrained bitrate is faster
-      cmd = `"${FFMPEG}" -y -ss ${startTime} -t ${duration} -i "${videoPath}" -c:v libx264 -preset slow -b:v ${videoBitrateKbps}k -maxrate ${videoBitrateKbps}k -bufsize ${Math.floor(videoBitrateKbps * 2)}k -c:a aac -b:a ${audioBitrate}k -movflags +faststart "${filepath}"`;
+      args = ['-y', '-ss', String(startTime), '-t', String(duration), '-i', videoPath,
+        '-c:v', 'libx264', '-preset', 'slow', '-b:v', `${videoBitrateKbps}k`, '-maxrate', `${videoBitrateKbps}k`,
+        '-bufsize', `${Math.floor(videoBitrateKbps * 2)}k`, '-c:a', 'aac', '-b:a', `${audioBitrate}k`,
+        '-movflags', '+faststart', filepath];
     } else {
       // Default quality-based encoding
-      cmd = `"${FFMPEG}" -y -ss ${startTime} -t ${duration} -i "${videoPath}" -c:v libx264 -preset fast -crf 18 -c:a aac -b:a 192k -movflags +faststart "${filepath}"`;
+      args = ['-y', '-ss', String(startTime), '-t', String(duration), '-i', videoPath,
+        '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-c:a', 'aac', '-b:a', '192k',
+        '-movflags', '+faststart', filepath];
     }
 
     try {
-      execSync(cmd, { encoding: 'utf-8', stdio: 'pipe', timeout: 300000 });
+      await run(FFMPEG, args, { timeout: 300000 });
     } catch (e) {
       throw new Error(`ffmpeg clip error: ${e.stderr || e.message}`);
     }

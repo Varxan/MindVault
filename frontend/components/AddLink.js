@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { createLink } from '../lib/api';
 import { getApiBase } from '../lib/config';
+import { toast } from '../lib/toast';
 
 
 export default function AddLink({ onAdded }) {
@@ -25,7 +26,7 @@ export default function AddLink({ onAdded }) {
       setShowForm(false);
       onAdded?.();
     } catch (err) {
-      alert('Error: ' + err.message);
+      toast('Error: ' + err.message);
     } finally {
       setUploading(false);
     }
@@ -54,7 +55,7 @@ export default function AddLink({ onAdded }) {
       setShowForm(false);
       onAdded?.();
     } catch (err) {
-      alert('Upload error: ' + err.message);
+      toast('Upload error: ' + err.message);
     } finally {
       setUploading(false);
     }

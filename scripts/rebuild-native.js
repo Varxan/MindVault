@@ -35,7 +35,7 @@ if (!fs.existsSync(rebuildBin)) {
 
 try {
   execSync(
-    `"${rebuildBin}" -f -w better-sqlite3 --module-dir "${backendPath}" --electron-version ${electronVersion} --arch ${process.arch}`,
+    `"${rebuildBin}" -f -w better-sqlite3 --module-dir "${backendPath}" --version ${electronVersion} --arch ${process.arch}`,
     { stdio: 'inherit', cwd: root }
   );
   console.log('\n✅ Rebuild successful!\n');

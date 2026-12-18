@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { getApiBase } from '../lib/config';
 import LighttableSendModal from './LighttableSendModal';
+import { toast } from '../lib/toast';
 
 
 function formatTimecode(seconds) {
@@ -387,7 +388,7 @@ export default function VideoPlayerModal({ link, carouselFiles = [], onClose, on
       setThumbSuccess(true);
       setTimeout(() => setThumbSuccess(false), 2500);
     } catch (err) {
-      alert('Thumbnail error: ' + err.message);
+      toast('Thumbnail error: ' + err.message);
     } finally {
       setSettingThumb(false);
     }
@@ -821,7 +822,7 @@ export default function VideoPlayerModal({ link, carouselFiles = [], onClose, on
               {/* STILL MODE */}
               {mode === 'still' && (
                 <>
-                  <span style={{ color: '#888', fontSize: '13px' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
                     Navigate to the frame you want, then grab it at full resolution.
                   </span>
                   <div className="vp-bottom-spacer" />

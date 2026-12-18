@@ -47,6 +47,15 @@ const APPLE_ID       = process.env.APPLE_ID;
 const APPLE_PASSWORD = process.env.NOTARYTOOL_PASSWORD || process.env.APPLE_APP_SPECIFIC_PASSWORD;
 const APPLE_TEAM_ID  = process.env.APPLE_TEAM_ID;
 
+// Preferred: credentials stored once in the macOS keychain via
+//   xcrun notarytool store-credentials mindvault-notary
+// Env vars (APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID) remain as fallback.
+const NOTARY_PROFILE = process.env.NOTARY_PROFILE || 'mindvault-notary';
+const USE_PROFILE    = !APPLE_PASSWORD;
+const AUTH_ARGS      = USE_PROFILE
+  ? `--keychain-profile "${NOTARY_PROFILE}"`
+  : `--apple-id "${APPLE_ID}" --password "${APPLE_PASSWORD}" --team-id "${APPLE_TEAM_ID}"`;
+
 // ── Paths ────────────────────────────────────────────────────────────────────
 
 const pkg      = require(path.join(__dirname, '..', 'package.json'));
@@ -77,9 +86,7 @@ function fetchNotaryLog(submissionId) {
   try {
     const log = run(
       `xcrun notarytool log ${submissionId} \
-        --apple-id "${APPLE_ID}" \
-        --password "${APPLE_PASSWORD}" \
-        --team-id "${APPLE_TEAM_ID}"`,
+        ${AUTH_ARGS}`,
       { timeout: 60000 }
     );
     console.log(log);
@@ -96,9 +103,7 @@ function notarizeAndStaple(filePath, label, stapleTarget) {
   try {
     output = run(
       `xcrun notarytool submit "${filePath}" \
-        --apple-id "${APPLE_ID}" \
-        --password "${APPLE_PASSWORD}" \
-        --team-id "${APPLE_TEAM_ID}" \
+        ${AUTH_ARGS} \
         --wait`,
       { timeout: 1800000 }
     );
@@ -140,7 +145,15 @@ if (!fs.existsSync(APP_PATH)) {
   process.exit(1);
 }
 
-if (!APPLE_ID || !APPLE_PASSWORD || !APPLE_TEAM_ID) {
+if (USE_PROFILE) {
+  try {
+    run(`xcrun notarytool history --keychain-profile "${NOTARY_PROFILE}"`, { timeout: 60000 });
+  } catch {
+    console.error(`  ❌ Keychain profile "${NOTARY_PROFILE}" not found or invalid.`);
+    console.error('     Run once: xcrun notarytool store-credentials mindvault-notary');
+    process.exit(1);
+  }
+} else if (!APPLE_ID || !APPLE_PASSWORD || !APPLE_TEAM_ID) {
   console.error('  ❌ Missing credentials in backend/.env:');
   if (!APPLE_ID)       console.error('     APPLE_ID is not set');
   if (!APPLE_PASSWORD) console.error('     APPLE_APP_SPECIFIC_PASSWORD is not set');
@@ -149,8 +162,12 @@ if (!APPLE_ID || !APPLE_PASSWORD || !APPLE_TEAM_ID) {
 }
 
 console.log(`  App:      ${APP_PATH}`);
-console.log(`  Apple ID: ${APPLE_ID}`);
-console.log(`  Team ID:  ${APPLE_TEAM_ID}`);
+if (USE_PROFILE) {
+  console.log(`  Auth:     keychain profile "${NOTARY_PROFILE}"`);
+} else {
+  console.log(`  Apple ID: ${APPLE_ID}`);
+  console.log(`  Team ID:  ${APPLE_TEAM_ID}`);
+}
 if (DMG_ONLY) console.log('  Mode:     --dmg-only (skip .app notarization)');
 if (APP_ONLY) console.log('  Mode:     --app-only (skip DMG creation)');
 

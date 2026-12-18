@@ -485,7 +485,7 @@ function startFrontend() {
     env: {
       ...process.env,
       PORT:     String(FRONTEND_PORT),
-      HOSTNAME: '0.0.0.0',
+      HOSTNAME: '127.0.0.1',
       NODE_ENV: 'production',
       // Tell Next.js where its static assets are (inside extraResources)
       NEXT_SHARP_PATH: path.join(process.resourcesPath, 'frontend-standalone', 'node_modules', 'sharp'),
